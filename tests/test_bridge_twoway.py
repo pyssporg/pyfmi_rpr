@@ -2,12 +2,12 @@
 
 The required A3 proof: two independent bridge instances, each with its own
 packaged bundle (fixture ``ModelDefinition`` -> ``wire.json``) and manifest
-identity, exchange RPR payloads in both directions and each side receives the
-other's projected values within tolerance.
+identity, exchange PFMI RPR frames in both directions and each side receives
+the other's projected values within tolerance.
 
 The other tests pin the anti-echo construction, the error reporting (direction
-plus endpoint) and the caller-owned envelope (instance, monotonic sequence,
-caller timestamp).
+plus endpoint), the PFMI RPR envelope (model id, protobuf format) and the
+caller-owned generic envelope (instance, monotonic sequence, caller timestamp).
 """
 
 from __future__ import annotations
@@ -26,13 +26,19 @@ from pyfmi_interop.ir import (  # noqa: E402
     deterministic_guid,
 )
 from pyfmi_interop.schema import write_schema  # noqa: E402
+from pyfmi_interop.wire import PayloadFormat  # noqa: E402
 from pyfmi_interop.wire import decode as decode_wire  # noqa: E402
 
 from pyfmi_rpr.bridge import Bridge  # noqa: E402
 from pyfmi_rpr.bundle import plan_from_bundle  # noqa: E402
-from pyfmi_rpr.codec import to_rpr  # noqa: E402
+from pyfmi_rpr.codec import from_rpr, to_rpr  # noqa: E402
 from pyfmi_rpr.errors import BridgeError  # noqa: E402
-from pyfmi_rpr.generic import decode_generic, encode_generic_frame  # noqa: E402
+from pyfmi_rpr.generic import (  # noqa: E402
+    decode_generic,
+    decode_rpr_frame,
+    encode_generic_frame,
+    encode_rpr_frame,
+)
 from pyfmi_rpr.manifest import AdapterManifest, EntityIdentity, Origin  # noqa: E402
 
 _MAPPING = {
@@ -226,15 +232,21 @@ def test_rpr_in_never_leaves_as_rpr_and_generic_in_never_leaves_as_generic(
     try:
         with bridge:
             # RPR in: only a generic frame may leave the subscribe path.
-            rpr_payload = to_rpr(plan, _VALUES_A, 0.0)
-            sender.sendto(rpr_payload, bridge.rpr_endpoint)
+            rpr_frame = encode_rpr_frame(
+                plan,
+                to_rpr(plan, _VALUES_A, 0.0),
+                instance=9,
+                sequence=1,
+                timestamp_ns=10,
+            )
+            sender.sendto(rpr_frame, bridge.rpr_endpoint)
             stats = bridge.step(timestamp_ns=10, timeout_s=1.0)
             assert (stats.received_rpr, stats.published_generic) == (1, 1)
             assert (stats.received_generic, stats.published_rpr) == (0, 0)
             _empty(rpr_out)
-            assert _recv(generic_out) != rpr_payload
+            assert _recv(generic_out) != rpr_frame
 
-            # Generic in: only an RPR payload may leave the publish path.
+            # Generic in: only a PFMI RPR frame may leave the publish path.
             frame = encode_generic_frame(
                 plan, _VALUES_B, instance=9, sequence=3, timestamp_ns=10
             )
@@ -243,7 +255,17 @@ def test_rpr_in_never_leaves_as_rpr_and_generic_in_never_leaves_as_generic(
             assert (stats.received_generic, stats.published_rpr) == (1, 1)
             assert (stats.received_rpr, stats.published_generic) == (0, 0)
             _empty(generic_out)
-            assert _recv(rpr_out) != frame
+            published = _recv(rpr_out)
+            decoded = decode_rpr_frame(published)
+            assert decoded.header.model_id.hex() == plan.model_id
+            assert decoded.header.payload_format == PayloadFormat.PROTOBUF
+            assert decoded.header.instance == 9
+            assert decoded.header.sequence == 3
+            assert decoded.header.timestamp_ns == 10
+            assert from_rpr(plan, decoded.payload)["out_e"] == pytest.approx(
+                _VALUES_B["out_e"]
+            )
+            assert published != frame
     finally:
         rpr_out.close()
         generic_out.close()
@@ -265,8 +287,18 @@ def test_subscribe_sequence_is_monotonic_and_timestamp_is_the_callers(tmp_path) 
         with bridge:
             payload = to_rpr(plan, _VALUES_A, 0.0)
             headers = []
-            for timestamp_ns in (5_000, 6_000):
-                sender.sendto(payload, bridge.rpr_endpoint)
+            for sequence, timestamp_ns in enumerate((5_000, 6_000), start=1):
+                frame = encode_rpr_frame(
+                    plan,
+                    payload,
+                    instance=42,
+                    sequence=sequence,
+                    timestamp_ns=timestamp_ns,
+                )
+                assert decode_rpr_frame(frame).header.payload_format == (
+                    PayloadFormat.PROTOBUF
+                )
+                sender.sendto(frame, bridge.rpr_endpoint)
                 stats = bridge.step(timestamp_ns=timestamp_ns, timeout_s=1.0)
                 assert stats.published_generic == 1
                 headers.append(decode_wire(_recv(generic_out)).header)

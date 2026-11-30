@@ -78,16 +78,21 @@ endpoint through SSV/SSM parameters.
   interface has 30 inputs `entityState.<flat-name>` and 30 outputs
   `peerState.<flat-name>`.
 - **Deployment configuration.** `in port parameters : RprDeployment` carries
-  the UDP endpoint as initialization configuration: `transport`
-  (`loopback`/`udp`/`tcp`), `bind_address` and `peer_address`, defaulting to
-  loopback. A master sets them per instance before initialization with an
-  SSV/SSM parameter set; they never become wire fields. Identity, entity type,
-  marking and force remain payload fields, not configuration.
+  the transport endpoint as initialization configuration: `transport`
+  (the `pyfmi_interop` backends: `loopback`/`udp`/`tcp`/`unix`, plus `zmq`
+  when the runtime was built with ZeroMQ), `bind_address` and `peer_address`,
+  defaulting to loopback. `zmq` requires both addresses. A master sets them per
+  instance before initialization with an SSV/SSM parameter set; they never
+  become wire fields. Identity, entity type, marking and force remain payload
+  fields, not configuration.
 
 ### Wire contract
 
 `pysos_rpr.projection.generate_entity_adapter` reduces the definition to one
-payload message, `rpr.v2.PhysicalEntity`. The 30 flat attributes of
+payload message, `rpr.v2.PhysicalEntity`. The FMU wraps those bytes in the
+PFMI v2 envelope with `PayloadFormat.PROTOBUF`; the selected UDP/ZMQ transport
+carries the complete frame, and ZMQ adds the 8-byte model-id topic frame. The
+30 flat attributes of
 `EntityState` are exactly the leaves pinned by `pysos_rpr.schema_paths` and
 appear as `entityState.<flat-name>` and `peerState.<flat-name>` on the FMI
 interface. A leaf carried in both directions is encoded from its input member

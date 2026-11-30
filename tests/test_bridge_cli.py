@@ -17,11 +17,12 @@ from pyfmi_interop.ir import (  # noqa: E402
     deterministic_guid,
 )
 from pyfmi_interop.schema import write_schema  # noqa: E402
+from pyfmi_interop.wire import PayloadFormat  # noqa: E402
 from pysos_rpr import messages  # noqa: E402
 
 from pyfmi_rpr.bridge import run_bridge  # noqa: E402
 from pyfmi_rpr.cli import main  # noqa: E402
-from pyfmi_rpr.generic import encode_generic_frame  # noqa: E402
+from pyfmi_rpr.generic import decode_rpr_frame, encode_generic_frame  # noqa: E402
 from pyfmi_rpr.manifest import AdapterManifest, EntityIdentity, Origin  # noqa: E402
 from pyfmi_rpr.projection import projection_plan  # noqa: E402
 
@@ -71,7 +72,10 @@ def test_bridge_publishes_one_projected_payload() -> None:
     assert stats.published == 1
     assert stats.decode_errors == 0
     assert len(seen) == 1
-    message = messages.decode(messages.PhysicalEntity, seen[0], strict=True)
+    envelope = decode_rpr_frame(seen[0])
+    assert envelope.header.model_id.hex() == plan.model_id
+    assert envelope.header.payload_format == PayloadFormat.PROTOBUF
+    message = messages.decode(messages.PhysicalEntity, envelope.payload, strict=True)
     assert message.base.entity_identifier.site == 4
     assert message.base.marking.characters == "WIRE"
 
@@ -158,4 +162,7 @@ def test_cli_bridge_reports_both_directions(tmp_path, capsys) -> None:
         "published_rpr",
         "received_rpr",
         "published_generic",
+        "generic_transport",
+        "rpr_transport",
     }
+    assert output["rpr_transport"] == "udp"

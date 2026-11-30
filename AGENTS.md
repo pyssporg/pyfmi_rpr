@@ -24,13 +24,14 @@ Translation happens at the **wire boundary**, not in generated code.
 - `codec` — values -> RPR payload and back, with frame conversion.
 - `generic` — decode/encode the `pyfmi_interop` envelope and `<Model>Payload`
   dynamically from the packaged `wire.json`; no `protoc` at runtime.
-- `bridge` — `Bridge`: two-way generic-wire <-> RPR UDP, one lifecycle,
-  caller-supplied timestamps, no threads.
+- `bridge` — `Bridge`: two-way PFMI generic-wire <-> PFMI RPR frames over UDP
+  or ZeroMQ, one lifecycle, caller-supplied timestamps, no threads.
 - `cli` — `python -m pyfmi_rpr plan|bridge`.
 - `definitions` — `rpr_entity()` locates the packaged `sysml/rpr_entity.sysml`
   port owned here; the protobuf contract stays in `pysos_rpr` (see
   `docs/breakdown/02-architecture/layers.md`).
-- It depends on exactly two sibling releases and the protobuf runtime.
+- It depends on exactly two sibling releases and the protobuf runtime; the
+  optional `zmq` extra adds `pyzmq` for the ZeroMQ transports.
 
 ## Hard constraints
 

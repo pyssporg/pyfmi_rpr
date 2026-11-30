@@ -33,6 +33,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 rpr_listen=_address(args.rpr_listen),
                 rpr_send=_address(args.rpr_send),
                 generic_send=_address(args.generic_send),
+                generic_transport=args.generic_transport,
+                rpr_transport=args.rpr_transport,
                 instance=args.instance,
                 dry_run=args.dry_run,
                 raise_on_bad_frame=args.strict,
@@ -60,6 +62,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                         ],
                         "last_error": stats.last_error,
                         "dry_run": args.dry_run,
+                        "generic_transport": args.generic_transport,
+                        "rpr_transport": args.rpr_transport,
                     },
                     indent=2,
                     sort_keys=True,
@@ -87,22 +91,43 @@ def _parser() -> argparse.ArgumentParser:
     bridge.add_argument(
         "--generic-listen",
         default="0.0.0.0:5005",
-        help="host:port receiving generic wire frames from the model (publish path)",
+        help="publish path: UDP bind, or the ZMQ peer the SUB connects to",
     )
     bridge.add_argument(
         "--rpr-send",
         default="127.0.0.1:6006",
-        help="host:port to publish RPR payloads to (publish path)",
+        help=(
+            "publish path: UDP destination, or with --rpr-transport zmq the "
+            "local PUB bind"
+        ),
     )
     bridge.add_argument(
         "--rpr-listen",
         default="0.0.0.0:6005",
-        help="host:port receiving RPR payloads from the federation (subscribe path)",
+        help=(
+            "subscribe path: UDP local bind, or with --rpr-transport zmq the "
+            "peer SUB connects to"
+        ),
     )
     bridge.add_argument(
         "--generic-send",
         default="127.0.0.1:5006",
-        help="host:port to send re-encoded generic frames to (subscribe path)",
+        help="subscribe path: UDP destination, or the local ZMQ PUB bind",
+    )
+    bridge.add_argument(
+        "--generic-transport",
+        choices=("udp", "zmq"),
+        default="udp",
+        help="transport for the generic/FMU-facing side (default: udp)",
+    )
+    bridge.add_argument(
+        "--rpr-transport",
+        choices=("udp", "zmq"),
+        default="udp",
+        help=(
+            "transport for the RPR/federation side (default: udp); with zmq "
+            "--rpr-send is the PUB bind and --rpr-listen the SUB connect"
+        ),
     )
     bridge.add_argument("--instance", type=int, default=1, help="generic wire instance id")
     bridge.add_argument(

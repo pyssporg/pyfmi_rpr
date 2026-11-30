@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `Bridge(rpr_transport="zmq")` and `Bridge(generic_transport="zmq")`: either
+  side can use the two-frame ZeroMQ contract
+  `[8-byte model-id topic, whole PFMI frame]`. UDP remains the default.
+- `pyfmi-rpr[zmq]` installs `pyzmq>=25`. The local link mirrors
+  `pyfmi_interop.zmq_reference`; the interop pin stays at 0.7.0 until a release
+  ships that module, then it is repinned.
+- `encode_rpr_frame` / `decode_rpr_frame`: the federation side now carries the
+  unchanged `rpr.v2.PhysicalEntity` payload inside a PFMI v2 protobuf frame.
+  Receive accepts any peer model id; send uses the plan's model id.
+
+### Changed
+
+- **Breaking:** the bridge's RPR side no longer sends or receives raw RPR
+  payloads over UDP. Both RPR and generic sides use PFMI v2 frames, so the
+  transport only decides how whole frames move.
+- `run_bridge`/`run_udp_bridge` sinks and datagrams now contain PFMI RPR
+  frames, not raw RPR payloads.
+- For ZeroMQ, `rpr_send` is the local PUB bind and `rpr_listen` is the peer SUB
+  connects to; `generic_send` is the local PUB bind and `generic_listen` is the
+  peer SUB connects to. UDP keeps destination/local-bind semantics.
+
 ## [0.2.0] - 2026-11-24
 
 ### Added

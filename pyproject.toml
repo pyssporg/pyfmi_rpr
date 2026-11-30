@@ -23,7 +23,8 @@ classifiers = [
 ]
 # Siblings are never resolved by bare PyPI name: neither is published to an
 # index, and each is pinned to an immutable release URL so a rebuild of a
-# sibling cannot change what this package means.
+# sibling cannot change what this package means.  pyfmi_interop 0.7.0 predates
+# its ZeroMQ reference module; repin to the first release that ships it.
 dependencies = [
   "pyfmi-interop @ https://github.com/pyssporg/pyfmi_interop/releases/download/v0.7.0/pyfmi_interop-0.7.0-py3-none-linux_x86_64.whl",
   "pysos-rpr @ https://github.com/pyssporg/pysos_rpr/releases/download/v0.2.0/pysos_rpr-0.2.0-py3-none-any.whl",
@@ -32,6 +33,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
+zmq = ["pyzmq>=25"]
 
 [tool.hatch.version]
 path = "src/pyfmi_rpr/__init__.py"

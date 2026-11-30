@@ -1,17 +1,22 @@
-"""Two-way UDP bridge between the generic wire and the RPR vocabulary.
+"""Two-way bridge between the generic wire and the RPR vocabulary.
+
+Both sides use the PFMI v2 wire envelope.  The generic/FMU-facing side and the
+RPR/federation side are UDP by default and may each select the two-frame ZeroMQ
+contract instead.
 
 A2 owned the publish direction only.  A3 adds the subscribe direction and puts
 both behind one :class:`Bridge` with a single lifecycle:
 
 ``publish`` path (model -> federation)
     listen for generic wire frames, decode them against the plan, project the
-    model outputs onto RPR and send one RPR payload per frame.
+    model outputs onto RPR and send one PFMI RPR frame per frame, reusing the
+    incoming envelope's instance, sequence and timestamp.
 
 ``subscribe`` path (federation -> model)
-    listen for RPR payloads, decode them, take the plan's input signals and
-    re-encode them as a generic wire frame with the packaged model id, the
-    caller's instance id, a monotonically increasing sequence and the
-    caller-supplied timestamp.
+    listen for PFMI RPR frames, validate their protobuf format, decode the RPR
+    payload (any peer model id is accepted), take the plan's input signals and re-encode them as
+    a generic wire frame with the packaged model id, the caller's instance id,
+    a monotonically increasing sequence and the caller-supplied timestamp.
 
 The two paths never share a socket, an endpoint or an encoder.  A frame that
 arrives as RPR can only leave as generic wire, and a frame that arrives as
@@ -38,8 +43,15 @@ from pyfmi_interop.wire import WireError
 
 from .codec import from_rpr, to_rpr
 from .errors import AdapterError, BridgeError
-from .generic import decode_generic, encode_generic_frame
+from .generic import (
+    decode_generic,
+    decode_rpr_frame,
+    encode_generic_frame,
+    encode_rpr_frame,
+)
 from .projection import ProjectionPlan
+from .zmq_transport import GenericZmqLink, Publisher, Subscriber, wait_for_readers
+from .zmq_transport import context as zmq_context
 
 __all__ = [
     "Bridge",
@@ -54,6 +66,7 @@ Direction = str
 
 _PUBLISH = "publish"
 _SUBSCRIBE = "subscribe"
+_GENERIC_TRANSPORTS = ("udp", "zmq")
 _MAX_WAIT_S = 0.001
 _DATAGRAM = 65535
 
@@ -118,11 +131,17 @@ class BridgeStats:
 
 
 class Bridge:
-    """One instance's publish and subscribe paths over UDP.
+    """One instance's publish and subscribe paths.
 
     ``generic_listen`` receives model frames; ``rpr_send`` is where their
-    projection is published.  ``rpr_listen`` receives federation payloads;
+    projection is published.  ``rpr_listen`` receives federation frames;
     ``generic_send`` is where their re-encoding for the model inputs is sent.
+    With ``generic_transport="udp"`` both generic endpoints are AF_INET UDP;
+    with ``"zmq"`` ``generic_listen`` is the peer the SUB connects to and
+    ``generic_send`` is the local address the PUB binds.  With
+    ``rpr_transport="udp"`` ``rpr_send`` is the destination and ``rpr_listen``
+    the local bind; with ``"zmq"`` the roles flip: ``rpr_send`` is the local
+    address the PUB binds and ``rpr_listen`` is the peer the SUB connects to.
     A direction is enabled by supplying its send endpoint; a bridge may run
     publish-only or subscribe-only, but never with both directions on one
     listen address.
@@ -136,6 +155,8 @@ class Bridge:
         rpr_listen: Address | None = None,
         rpr_send: Address | None = None,
         generic_send: Address | None = None,
+        generic_transport: str = "udp",
+        rpr_transport: str = "udp",
         instance: int = 1,
         on_error: Callable[[FrameFailure], object] | None = None,
         raise_on_bad_frame: bool = False,
@@ -143,6 +164,13 @@ class Bridge:
     ) -> None:
         if not isinstance(plan, ProjectionPlan):
             raise TypeError("plan must be a ProjectionPlan")
+        if not isinstance(generic_transport, str) or generic_transport not in _GENERIC_TRANSPORTS:
+            raise BridgeError(
+                "generic_transport must be 'udp' or 'zmq', "
+                f"got {generic_transport!r}"
+            )
+        if not isinstance(rpr_transport, str) or rpr_transport not in _GENERIC_TRANSPORTS:
+            raise BridgeError("rpr_transport must be 'udp' or 'zmq'")
         publish = rpr_send is not None or (dry_run and generic_listen is not None)
         subscribe = generic_send is not None or (dry_run and rpr_listen is not None)
         if publish and rpr_send is None and not dry_run:
@@ -187,6 +215,8 @@ class Bridge:
         self._rpr_listen = rpr_listen
         self._rpr_send = rpr_send
         self._generic_send = generic_send
+        self._generic_transport = generic_transport
+        self._rpr_transport = rpr_transport
         self._instance = instance
         self._on_error = on_error
         self._dry_run = dry_run
@@ -195,6 +225,12 @@ class Bridge:
         self._subscribe = subscribe
         self._generic_sock: socket.socket | None = None
         self._rpr_sock: socket.socket | None = None
+        self._rpr_out_sock: socket.socket | None = None
+        self._generic_out_sock: socket.socket | None = None
+        self._zmq_link: GenericZmqLink | None = None
+        self._rpr_context: object | None = None
+        self._rpr_pub: Publisher | None = None
+        self._rpr_sub: Subscriber | None = None
         self._sequence = 0
         self._started = False
         self._closed = False
@@ -220,27 +256,98 @@ class Bridge:
             raise BridgeError("bridge is closed; create a new Bridge")
         if self._started:
             return self
-        if self._publish:
-            assert self._generic_listen is not None
-            self._generic_sock = _bind(
-                self._generic_listen, _PUBLISH, "generic listen endpoint"
-            )
-        if self._subscribe:
-            assert self._rpr_listen is not None
-            self._rpr_sock = _bind(
-                self._rpr_listen, _SUBSCRIBE, "RPR listen endpoint"
-            )
+        model_id = bytes.fromhex(self._plan.model_id)
+        try:
+            if self._generic_transport == "zmq":
+                receive_from = self._generic_listen if self._publish else None
+                send_to = (
+                    self._generic_send
+                    if self._subscribe and not self._dry_run
+                    else None
+                )
+                if receive_from is not None or send_to is not None:
+                    self._zmq_link = GenericZmqLink(
+                        model_id=model_id,
+                        receive_from=receive_from,
+                        send_to=send_to,
+                    )
+            elif self._publish:
+                assert self._generic_listen is not None
+                self._generic_sock = _bind(
+                    self._generic_listen, _PUBLISH, "generic listen endpoint"
+                )
+
+            if self._rpr_transport == "zmq":
+                need_pub = self._publish and not self._dry_run
+                need_sub = self._subscribe
+                if need_pub or need_sub:
+                    self._rpr_context = zmq_context()
+                    if need_pub:
+                        assert self._rpr_send is not None
+                        self._rpr_pub = Publisher(
+                            self._rpr_context, self._rpr_send, model_id
+                        )
+                    if need_sub:
+                        assert self._rpr_listen is not None
+                        self._rpr_sub = Subscriber(
+                            self._rpr_context, self._rpr_listen
+                        )
+                        if self._generic_transport == "udp" and not self._dry_run:
+                            # With no RPR UDP socket to send the generic frames
+                            # from, use one unbound ephemeral socket.
+                            self._generic_out_sock = socket.socket(
+                                socket.AF_INET, socket.SOCK_DGRAM
+                            )
+                            self._generic_out_sock.setblocking(False)
+            elif self._subscribe:
+                assert self._rpr_listen is not None
+                self._rpr_sock = _bind(
+                    self._rpr_listen, _SUBSCRIBE, "RPR listen endpoint"
+                )
+
+            if (
+                self._generic_transport == "zmq"
+                and self._publish
+                and self._rpr_transport == "udp"
+                and not self._dry_run
+            ):
+                # The generic side is ZMQ, so use an unbound UDP socket to
+                # publish the RPR frames.
+                self._rpr_out_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                self._rpr_out_sock.setblocking(False)
+        except Exception:
+            self.close()
+            raise
         self._started = True
         return self
 
     def close(self) -> None:
         """Close every socket this bridge opened and release the endpoints."""
 
-        for sock in (self._generic_sock, self._rpr_sock):
+        for sock in (
+            self._generic_sock,
+            self._rpr_sock,
+            self._rpr_out_sock,
+            self._generic_out_sock,
+        ):
             if sock is not None:
                 sock.close()
         self._generic_sock = None
         self._rpr_sock = None
+        self._rpr_out_sock = None
+        self._generic_out_sock = None
+        if self._zmq_link is not None:
+            self._zmq_link.close()
+            self._zmq_link = None
+        if self._rpr_pub is not None:
+            self._rpr_pub.close()
+            self._rpr_pub = None
+        if self._rpr_sub is not None:
+            self._rpr_sub.close()
+            self._rpr_sub = None
+        if self._rpr_context is not None:
+            self._rpr_context.term()  # type: ignore[attr-defined]
+            self._rpr_context = None
         self._started = False
         self._closed = True
 
@@ -276,38 +383,38 @@ class Bridge:
         if max_frames == 0:
             return BridgeStats()
 
-        sockets = [
+        readers = [
             sock
             for sock in (self._generic_sock, self._rpr_sock)
             if sock is not None
         ]
-        if not sockets:
+        zmq_readers = []
+        if self._zmq_link is not None and self._zmq_link.has_subscriber:
+            zmq_readers.append(self._zmq_link.subscriber_socket)
+        if self._rpr_sub is not None:
+            zmq_readers.append(self._rpr_sub.socket)
+        if not readers and not zmq_readers:
             return BridgeStats()
 
-        ready: list[socket.socket] = []
         if timeout_s > 0:
-            readable, _, _ = select.select(sockets, [], [], timeout_s)
-            ready = list(readable)
-        else:
-            readable, _, _ = select.select(sockets, [], [], 0)
-            ready = list(readable)
-            if not ready:
-                # Still drain each socket: a datagram may arrive between the
-                # select and the recv, and recvfrom is non-blocking.
-                ready = sockets
+            if zmq_readers:
+                wait_for_readers(timeout_s, readers, zmq_readers)
+            else:
+                select.select(readers, [], [], timeout_s)
+        # Drain unconditionally after the wait: data may arrive between the
+        # readiness check and the non-blocking receive.
 
+        generic_reader = self._generic_sock is not None or (
+            self._zmq_link is not None and self._zmq_link.has_subscriber
+        )
+        rpr_reader = self._rpr_sock is not None or self._rpr_sub is not None
         stats = BridgeStats()
         budget = max_frames
-        for sock in ready:
-            if sock is self._generic_sock:
-                stats = stats.merge(self._drain_generic(budget))
-            else:
-                stats = stats.merge(
-                    self._drain_rpr(timestamp_ns, budget)
-                )
+        if self._publish and generic_reader:
+            stats = stats.merge(self._drain_generic(budget))
             budget = None if budget is None else max(0, budget - _handled(stats))
-            if budget == 0:
-                break
+        if self._subscribe and rpr_reader and budget != 0:
+            stats = stats.merge(self._drain_rpr(timestamp_ns, budget))
         return stats
 
     def run(
@@ -349,6 +456,8 @@ class Bridge:
     # -- path handlers -----------------------------------------------------
 
     def _drain_generic(self, budget: int | None) -> BridgeStats:
+        if self._generic_transport == "zmq":
+            return self._drain_generic_zmq(budget)
         assert self._generic_sock is not None
         received = published = 0
         failures: list[FrameFailure] = []
@@ -358,21 +467,15 @@ class Bridge:
                 break
             received += 1
             try:
-                payload = _project_generic(self._plan, datagram)
+                frame = _project_generic(self._plan, datagram)
             except _FRAME_ERRORS as exc:
                 failure = _failure(_PUBLISH, peer, exc)
                 failures.append(failure)
                 self._report(failure)
                 continue
-            # Only RPR leaves this path.
-            if not self._dry_run:
-                _send(
-                    self._generic_sock,
-                    payload,
-                    self._rpr_send,
-                    _PUBLISH,
-                    "RPR payload",
-                )
+            # Only a PFMI RPR frame leaves this path.
+            if not self._send_rpr(frame, self._generic_sock):
+                continue
             published += 1
         return BridgeStats(
             received_generic=received,
@@ -380,7 +483,27 @@ class Bridge:
             failures=tuple(failures),
         )
 
+    def _drain_generic_zmq(self, budget: int | None) -> BridgeStats:
+        link = self._zmq_link
+        if link is None or budget == 0:
+            return BridgeStats()
+        datagram = link.receive()
+        if datagram is None:
+            return BridgeStats()
+        try:
+            frame = _project_generic(self._plan, datagram)
+        except _FRAME_ERRORS as exc:
+            assert self._generic_listen is not None
+            failure = _failure(_PUBLISH, self._generic_listen, exc)
+            self._report(failure)
+            return BridgeStats(received_generic=1, failures=(failure,))
+        if not self._send_rpr(frame, self._rpr_out_sock):
+            return BridgeStats(received_generic=1)
+        return BridgeStats(received_generic=1, published_rpr=1)
+
     def _drain_rpr(self, timestamp_ns: int, budget: int | None) -> BridgeStats:
+        if self._rpr_transport == "zmq":
+            return self._drain_rpr_zmq(timestamp_ns, budget)
         assert self._rpr_sock is not None
         received = published = 0
         failures: list[FrameFailure] = []
@@ -405,13 +528,18 @@ class Bridge:
                 continue
             # Only generic wire leaves this path.
             if not self._dry_run:
-                _send(
-                    self._rpr_sock,
-                    frame,
-                    self._generic_send,
-                    _SUBSCRIBE,
-                    "generic wire frame",
-                )
+                if self._generic_transport == "zmq":
+                    link = self._zmq_link
+                    if link is None or not link.send(frame):
+                        continue
+                else:
+                    _send(
+                        self._rpr_sock,
+                        frame,
+                        self._generic_send,
+                        _SUBSCRIBE,
+                        "generic wire frame",
+                    )
             self._sequence += 1
             published += 1
         return BridgeStats(
@@ -419,6 +547,57 @@ class Bridge:
             published_generic=published,
             failures=tuple(failures),
         )
+
+    def _drain_rpr_zmq(self, timestamp_ns: int, budget: int | None) -> BridgeStats:
+        subscriber = self._rpr_sub
+        if subscriber is None or budget == 0:
+            return BridgeStats()
+        datagram = subscriber.receive()
+        if datagram is None:
+            return BridgeStats()
+        assert self._rpr_listen is not None
+        sequence = self._sequence
+        try:
+            frame = _reencode_inputs(
+                self._plan,
+                datagram,
+                instance=self._instance,
+                sequence=sequence,
+                timestamp_ns=timestamp_ns,
+                expected_model_id=subscriber.last_topic,
+            )
+        except _FRAME_ERRORS as exc:
+            failure = _failure(_SUBSCRIBE, self._rpr_listen, exc)
+            self._report(failure)
+            return BridgeStats(received_rpr=1, failures=(failure,))
+        if not self._dry_run:
+            if self._generic_transport == "zmq":
+                link = self._zmq_link
+                if link is None or not link.send(frame):
+                    return BridgeStats(received_rpr=1)
+            else:
+                assert self._generic_out_sock is not None
+                _send(
+                    self._generic_out_sock,
+                    frame,
+                    self._generic_send,
+                    _SUBSCRIBE,
+                    "generic wire frame",
+                )
+        self._sequence += 1
+        return BridgeStats(received_rpr=1, published_generic=1)
+
+    def _send_rpr(self, frame: bytes, udp_sock: socket.socket | None) -> bool:
+        """Send one PFMI RPR frame; ``False`` when a non-blocking PUB refuses it."""
+
+        if self._dry_run:
+            return True
+        if self._rpr_transport == "zmq":
+            assert self._rpr_pub is not None
+            return self._rpr_pub.send(frame)
+        assert udp_sock is not None
+        _send(udp_sock, frame, self._rpr_send, _PUBLISH, "RPR frame")
+        return True
 
     def _report(self, failure: FrameFailure) -> None:
         if self._on_error is not None:
@@ -437,27 +616,40 @@ class Bridge:
 
 
 def _project_generic(plan: ProjectionPlan, datagram: bytes) -> bytes:
-    """Generic wire -> RPR.  The only publish-path translation."""
+    """Generic wire -> PFMI RPR frame.  The only publish-path translation."""
 
     decoded = decode_generic(plan, datagram)
-    return to_rpr(plan, decoded.values, decoded.header.timestamp_ns / 1e9)
+    payload = to_rpr(plan, decoded.values, decoded.header.timestamp_ns / 1e9)
+    return encode_rpr_frame(
+        plan,
+        payload,
+        instance=decoded.header.instance,
+        sequence=decoded.header.sequence,
+        timestamp_ns=decoded.header.timestamp_ns,
+    )
 
 
 def _reencode_inputs(
     plan: ProjectionPlan,
-    payload: bytes,
+    frame: bytes,
     *,
     instance: int,
     sequence: int,
     timestamp_ns: int,
+    expected_model_id: bytes | None = None,
 ) -> bytes:
-    """RPR -> generic wire carrying only the plan's input signals.
+    """PFMI RPR frame -> generic wire carrying only the plan's input signals.
 
-    The envelope is always rebuilt from the packaged plan: model id from
-    ``wire.json``, the caller's instance id, the bridge's monotonic sequence
-    and the caller's timestamp.
+    The RPR envelope's protobuf format is validated before its payload is read;
+    its model id may belong to any federation peer.  The outgoing envelope is
+    always rebuilt from the packaged plan: model id from ``wire.json``, the
+    caller's instance id, the bridge's monotonic sequence and the caller's
+    timestamp.
     """
 
+    payload = decode_rpr_frame(
+        frame, expected_model_id=expected_model_id
+    ).payload
     values = from_rpr(plan, payload)
     inputs = {entry.signal_name: values[entry.signal_name] for entry in plan.subscribe}
     return encode_generic_frame(
@@ -565,8 +757,10 @@ def run_bridge(
 ) -> BridgeStats:
     """Run the publish direction over an already-bound datagram socket.
 
-    Kept from A2 for callers that own the socket.  New code should use
-    :class:`Bridge`, which owns both directions and the sequence state.
+    Every sink value and every datagram sent to ``send_to`` is one complete
+    PFMI RPR frame, not a raw RPR payload.  Kept from A2 for callers that own
+    the socket.  New code should use :class:`Bridge`, which owns both
+    directions and the sequence state.
     """
 
     if not dry_run and send_to is None and sink is None:
@@ -588,20 +782,20 @@ def run_bridge(
             ) from exc
         received += 1
         try:
-            payload = _project_generic(plan, datagram)
+            frame = _project_generic(plan, datagram)
         except _FRAME_ERRORS as exc:
             failures.append(_failure(_PUBLISH, peer, exc))
             continue
         if not dry_run:
             if sink is not None:
-                sink(payload)
+                sink(frame)
             else:
                 assert send_to is not None
                 try:
-                    sock.sendto(payload, send_to)
+                    sock.sendto(frame, send_to)
                 except OSError as exc:
                     raise BridgeError(
-                        f"{_PUBLISH}: cannot send RPR payload to {send_to}: {exc}"
+                        f"{_PUBLISH}: cannot send RPR frame to {send_to}: {exc}"
                     ) from exc
         published += 1
     return BridgeStats(
@@ -620,7 +814,7 @@ def run_udp_bridge(
     timeout_s: float = 1.0,
     dry_run: bool = False,
 ) -> BridgeStats:
-    """Bind ``listen`` and run the publish-only bridge for one direction."""
+    """Bind ``listen`` and run the publish-only bridge, emitting PFMI RPR frames."""
 
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         try:

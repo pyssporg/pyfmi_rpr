@@ -4,7 +4,7 @@ The package is an edge adapter with one translation boundary: the generic wire.
 It imports the IR and the vocabulary; neither imports it back.
 
 ```
-cli / bridge            plan, two-way UDP publish + subscribe
+cli / bridge            plan, two-way PFMI publish + subscribe (UDP/ZMQ)
      |
   codec                 values <-> RPR payload, frame conversion
      |
@@ -89,19 +89,26 @@ encoded: RPR has no time field, and the codec never reads a clock.
 
 `generic` reconstructs the model's `<Model>Payload` protobuf dynamically from
 the plan (which was built from `wire.json`), so decoding a real generic frame
-needs no `protoc` and no generated code. `pyfmi_interop.wire` owns the 48-byte
-envelope for that side only. `encode_generic_frame` rebuilds that envelope from
-the packaged `wire.json` model id, a caller-supplied instance id and timestamp,
-and the bridge's monotonic sequence.
+needs no `protoc` and no generated code. `pyfmi_interop.wire` owns the 56-byte
+PFMI v2 envelope on both sides. `encode_generic_frame` rebuilds the generic
+envelope from the packaged `wire.json` model id, a caller-supplied instance id
+and timestamp, and the bridge's monotonic sequence. `encode_rpr_frame` wraps the
+unchanged `rpr.v2.PhysicalEntity` bytes as `PayloadFormat.PROTOBUF` under the
+plan's model id. `decode_rpr_frame` accepts any peer model id, because each
+federation peer publishes under its own id, and rejects non-protobuf payloads.
 
-`bridge` owns both directions with one lifecycle. The publish path listens for
-generic frames on `generic_listen` and sends RPR to `rpr_send`; the subscribe
-path listens for RPR on `rpr_listen` and sends generic frames to `generic_send`.
-The paths share no socket, endpoint or encoder, so a received RPR payload can
-only leave as generic wire and a received generic frame can only leave as RPR.
-`step` drains queued datagrams, `run(duration, timestamp_ns=...)` polls with
-waits of at most 1 ms, and there is no thread and no clock read for frame
-content. `dry_run` translates without sending.
+`bridge` owns both directions with one lifecycle. The publish path receives
+generic frames on `generic_listen` and sends PFMI RPR frames to `rpr_send`; the
+subscribe path receives PFMI RPR frames on `rpr_listen` and sends generic
+frames to `generic_send`. Each side selects `udp` or `zmq`. UDP carries one
+whole frame per datagram. ZMQ carries the standard two-frame message
+`[8-byte model-id topic, whole PFMI frame]`; PUB binds and SUB connects, so the
+meaning of `rpr_send`/`rpr_listen` and `generic_send`/`generic_listen` flips
+between the transports. The paths share no socket, endpoint or encoder, so a
+received RPR frame can only leave as generic wire and a received generic frame
+can only leave as RPR. `step` drains queued frames, `run(duration,
+timestamp_ns=...)` polls with waits of at most 1 ms, and there is no thread and
+no clock read for frame content. `dry_run` translates without sending.
 
 Malformed frames are recoverable and reported: `BridgeStats.failures` carries
 `(direction, peer endpoint, error)` for each, and `raise_on_bad_frame` turns
@@ -138,7 +145,8 @@ accessor instead of a checkout path.
 | `frames` | `manifest`, stdlib | `pysos_interop`, pyfmi, pysos_rpr |
 | `codec` | `manifest`, `projection`, `frames`, `pysos_rpr.messages` | `pysos_interop`, sockets, clocks |
 | `generic` | `projection`, `codec`, `pyfmi_interop.wire` | sockets, clocks |
-| `bridge` | `codec`, `generic`, stdlib sockets/select | run control, schedulers, threads |
+| `bridge` | `codec`, `generic`, `zmq_transport`, stdlib sockets/select | run control, schedulers, threads |
+| `zmq_transport` | `errors`, lazy `pyzmq` | codec, projection, clocks, run control |
 | package `__init__` | `.definitions`, `.manifest`, `.projection` | `pysos_rpr`, wire code, bridge, scheduling |
 
 ## Direction of a projection
@@ -165,8 +173,10 @@ projection. An FMU runtime that already has a socket can keep using
 
 Proof of both directions over real UDP: `tests/test_bridge_twoway.py` runs two
 bridge instances with distinct packaged bundles and manifest identities on
-loopback, exchanges RPR in both directions and asserts the projected values
-within tolerance. A manual generated-model check builds one codegen fixture
-with `-DPYFMI_INTEROP_WIRE=protobuf` and decodes the frame printed by its
-`wire_conformance` binary through `pyfmi_rpr.bundle.plan_from_bundle`; the full
-FMU run is not part of the suite.
+loopback, exchanges PFMI RPR frames in both directions and asserts the projected
+values within tolerance. `tests/test_bridge_zmq.py` repeats the RPR side over
+real ZMQ sockets, accepts a peer model id, and checks the interop reference
+transport when it is installed. A manual generated-model check builds one
+codegen fixture with `-DPYFMI_INTEROP_WIRE=protobuf` and decodes the frame
+printed by its `wire_conformance` binary through
+`pyfmi_rpr.bundle.plan_from_bundle`; the full FMU run is not part of the suite.

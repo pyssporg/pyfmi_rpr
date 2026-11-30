@@ -67,6 +67,9 @@ package RprEntity {
     // Deployment defaults for local development. Initialization configuration:
     // the master binds these before initialization; they never become wire
     // fields. The member names are the pyfmi_interop runtime's parameter keys.
+    // `transport` accepts the runtime's backends (loopback/udp/tcp/unix/zmq);
+    // zmq requires both `bind_address` and `peer_address`, and the value is
+    // supplied by an SSV/SSM parameter set.
     port def RprDeployment :> ParameterInterface {
         attribute transport : String = "loopback";
         attribute bind_address : String = "127.0.0.1:5000";
@@ -85,8 +88,8 @@ package RprEntity {
     part def RprEntity :> FmuModel {
         attribute fmu_meta : RprEntityMetadata;
         attribute rpr_contract : RprContract;
-        // UDP endpoint the master binds before initialization; not a wire
-        // field. The reserved usage name is enforced by the dialect.
+        // Transport endpoint the master configures before initialization; not
+        // a wire field. The reserved usage name is enforced by the dialect.
         in port parameters : RprDeployment;
         // State this entity publishes; supplied by the model and encoded onto
         // the wire.

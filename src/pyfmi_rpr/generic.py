@@ -1,11 +1,18 @@
 """Generic ``pyfmi_interop`` wire payload bridge.
 
-The generated model speaks a generic wire: a 48-byte envelope from
+The generated model speaks a generic wire: a 56-byte envelope from
 :mod:`pyfmi_interop.wire` around a ``<Model>Payload`` protobuf whose fields are
 ``Value`` oneofs, described by the packaged ``wire.json``.  This module
 reconstructs that payload message dynamically from the plan (no ``protoc`` at
 runtime), so the adapter can decode a real model frame, project it, and encode
 the model's inputs again without changing generated code.
+
+The same PFMI v2 envelope also carries the RPR application payload on the
+federation side.  :func:`encode_rpr_frame` wraps an encoded
+``rpr.v2.PhysicalEntity`` protobuf as ``PayloadFormat.PROTOBUF`` under the
+plan's model id.  :func:`decode_rpr_frame` accepts any source model id, because
+a federation peer publishes its own; it validates the protobuf payload format
+and, when asked, one expected model id.
 
 Encoding is deterministic.  ``instance``, ``sequence`` and ``timestamp_ns`` are
 caller-supplied; this module never reads a clock.
@@ -33,8 +40,10 @@ __all__ = [
     "GenericFrame",
     "decode_generic",
     "decode_generic_frame",
+    "decode_rpr_frame",
     "encode_generic_frame",
     "encode_generic_inputs",
+    "encode_rpr_frame",
 ]
 
 _PROTO_PACKAGE = "pyfmi_interop.wire"
@@ -125,6 +134,64 @@ def decode_generic_frame(
     """Decode one generic frame and return its signal values as a plain dict."""
 
     return dict(decode_generic(plan, frame).values)
+
+
+def encode_rpr_frame(
+    plan: ProjectionPlan,
+    payload: bytes | bytearray | memoryview,
+    *,
+    instance: int,
+    sequence: int,
+    timestamp_ns: int,
+) -> bytes:
+    """Wrap encoded RPR payload bytes in one PFMI v2 protobuf frame.
+
+    The envelope carries the plan's model id and ``PayloadFormat.PROTOBUF``;
+    the payload itself is unchanged ``rpr.v2.PhysicalEntity`` bytes.
+    """
+
+    return wire.encode(
+        _model_definition(plan),
+        payload,
+        instance=instance,
+        sequence=sequence,
+        timestamp_ns=timestamp_ns,
+        payload_format=wire.PayloadFormat.PROTOBUF,
+    )
+
+
+def decode_rpr_frame(
+    frame: bytes | bytearray | memoryview,
+    *,
+    expected_model_id: bytes | str | None = None,
+) -> wire.DecodedFrame:
+    """Decode one PFMI v2 frame and require a protobuf RPR payload.
+
+    A federation peer publishes under its own model id, so receive paths accept
+    any 8-byte id by default.  Pass ``expected_model_id`` (raw bytes or 16 hex
+    characters) when the caller needs to pin one source.
+    """
+
+    decoded = wire.decode(frame)
+    if decoded.header.payload_format != wire.PayloadFormat.PROTOBUF:
+        raise GenericWireError(
+            f"RPR frame payload format {decoded.header.payload_format} is not "
+            f"PROTOBUF ({int(wire.PayloadFormat.PROTOBUF)})"
+        )
+    if expected_model_id is not None:
+        expected = (
+            bytes.fromhex(expected_model_id)
+            if isinstance(expected_model_id, str)
+            else bytes(expected_model_id)
+        )
+        if len(expected) != 8:
+            raise GenericWireError("expected RPR model id must be 8 bytes")
+        if decoded.header.model_id != expected:
+            raise GenericWireError(
+                f"RPR frame model id {decoded.header.model_id.hex()} does not "
+                f"match expected {expected.hex()}"
+            )
+    return decoded
 
 
 def encode_generic_inputs(

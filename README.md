@@ -7,10 +7,10 @@ RPR-derived protobuf vocabulary. It takes a model definition from
 the rest of a federation.
 
 Translation happens **at the wire boundary**, not in generated code.
-`pyfmi_interop` emits models that speak a generic wire (48-byte envelope
-around a `<Model>Payload` protobuf, described by the packaged `wire.json`).
-This package decodes that generic frame, projects the signal values, and
-publishes RPR messages. It never changes the generated model.
+`pyfmi_interop` emits models that speak a generic wire (PFMI v2 frame around a
+`<Model>Payload` protobuf, described by the packaged `wire.json`). This package
+decodes that generic frame, projects the signal values, and publishes RPR
+messages inside the same PFMI v2 envelope. It never changes the generated model.
 
 Contributors read [`AGENTS.md`](AGENTS.md); current contracts live in
 [`docs/breakdown/02-architecture/layers.md`](docs/breakdown/02-architecture/layers.md).
@@ -28,13 +28,20 @@ neither direction. The IR, not this package, owns the payload schema;
 
 ## Bridge
 
-`pyfmi_rpr.bridge.Bridge` owns both directions with one lifecycle. The two paths have
-separate sockets, separate endpoints and separate encoders:
+`pyfmi_rpr.bridge.Bridge` owns both directions with one lifecycle. Both sides
+carry PFMI v2 frames; each side can use UDP or the two-frame ZeroMQ contract.
+The two paths have separate sockets, endpoints and encoders:
 
-| Path | Listens on | Sends to | Translation |
+| Path | Receives from | Sends to | Translation |
 | --- | --- | --- | --- |
-| publish | `generic_listen` (model frames) | `rpr_send` (federation) | generic decode -> projection -> RPR encode |
-| subscribe | `rpr_listen` (federation payloads) | `generic_send` (model) | RPR decode -> inputs -> generic encode |
+| publish | `generic_listen` (model frames) | `rpr_send` (federation) | generic decode -> projection -> RPR PFMI frame |
+| subscribe | `rpr_listen` (federation frames) | `generic_send` (model) | RPR PFMI frame -> inputs -> generic encode |
+
+The RPR payload is unchanged `rpr.v2.PhysicalEntity`; the federation frame adds
+the PFMI envelope with `PayloadFormat.PROTOBUF`. On ZMQ the message is exactly
+`[8-byte model-id topic, complete PFMI frame]`. Outgoing federation frames use
+the plan's model id. Incoming federation frames may carry any peer model id; the
+bridge validates the protobuf format and projects the payload.
 
 ```python
 from pyfmi_rpr.bridge import Bridge
@@ -48,6 +55,8 @@ bridge = Bridge(
     rpr_listen=("0.0.0.0", 6005),
     rpr_send=("127.0.0.1", 6006),
     generic_send=("127.0.0.1", 5006),
+    rpr_transport="udp",     # or "zmq"
+    generic_transport="udp", # or "zmq"
     instance=1,
 )
 with bridge:
@@ -55,6 +64,10 @@ with bridge:
     # or: bridge.run(0.5, timestamp_ns=clock_ns_provider)
 ```
 
+- With `rpr_transport="zmq"` the endpoint roles flip: `rpr_send` is the local
+  PUB bind and `rpr_listen` is the peer the SUB connects to. With
+  `generic_transport="zmq"`, `generic_listen` is the peer SUB connect and
+  `generic_send` is the local PUB bind. UDP keeps destination/bind semantics.
 - The generic envelope is rebuilt from the packaged `wire.json` model id, the
   caller's `instance`, a monotonically increasing per-bridge sequence and the
   caller's `timestamp_ns`. The bridge never reads a clock to fill a frame.
@@ -70,9 +83,15 @@ with bridge:
   `raise_on_bad_frame=True` to raise instead. Bind and send failures raise
   `BridgeError` naming the direction and endpoint.
 
-The opposite side of each path is a plain UDP endpoint: the FMU runtime owns
-its sockets, and the federation transport owns RPR delivery. Ports are chosen
-by the caller; the bridge binds exactly what it is given.
+Install the optional ZMQ extra to use either ZeroMQ side:
+
+```bash
+pip install "pyfmi-rpr[zmq]"
+```
+
+The local ZMQ link mirrors `pyfmi_interop.zmq_reference`. The package currently
+pins interop 0.7.0, which predates that module; the dependency is repinned to
+the first release that ships it.
 
 ## Identity and manifest
 
@@ -191,9 +210,11 @@ python examples/assemble_system.py --out /tmp/rpr/system
 the RPR subset, frame conversions, deterministic payloads, one-way and two-way
 UDP bridges, and the `plan`/`bridge` CLI. 0.2.0 owns the RPR entity-state SysML
 port here, adds the inbound `peerState` port and `RprDeployment` parameters,
-and swaps the runtime port causality (breaking). It is not proven against two real
-models, a full FMU step loop, or any transport other than UDP loopback. The FMU
-step loop still drives `Bridge.step`/`Bridge.run`; this package schedules
+and swaps the runtime port causality (breaking). The development tree carries
+the RPR payload inside PFMI frames over UDP and ZeroMQ, and both bridge sides
+select their transport independently. Tests cover UDP and ZMQ loopback; the
+bridge is still not proven against two real models or a full FMU step loop. The
+FMU step loop still drives `Bridge.step`/`Bridge.run`; this package schedules
 nothing.
 
 ## Install
@@ -202,7 +223,8 @@ Both siblings are pinned to immutable release wheels, so install against the
 exact artifacts the package declares:
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dev]"          # UDP only
+pip install -e ".[dev,zmq]"      # UDP + ZeroMQ
 ```
 
 This release was built and tested against `pyfmi-interop` 0.7.0

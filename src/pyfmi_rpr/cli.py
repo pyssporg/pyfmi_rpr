@@ -55,7 +55,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         "failures": [
                             {
                                 "direction": failure.direction,
-                                "endpoint": list(failure.endpoint),
+                                "endpoint": _endpoint_json(failure.endpoint),
                                 "error": failure.error,
                             }
                             for failure in stats.failures
@@ -169,11 +169,19 @@ def _timestamp_source(fixed: int | None):
     return time.time_ns
 
 
-def _address(value: str) -> tuple[str, int]:
+def _address(value: str) -> tuple[str, int] | str:
+    if "://" in value:
+        return value
     host, separator, port = value.rpartition(":")
     if not separator or not host:
-        raise ValueError(f"address must be host:port, got {value!r}")
+        raise ValueError(f"address must be host:port or a full endpoint, got {value!r}")
     return (host, int(port))
+
+
+def _endpoint_json(endpoint: object) -> object:
+    if isinstance(endpoint, tuple):
+        return list(endpoint)
+    return endpoint
 
 
 def _describe(plan) -> dict:

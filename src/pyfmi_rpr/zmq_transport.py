@@ -1,11 +1,13 @@
 """ZeroMQ links for the two-frame ``pyfmi_interop`` wire contract.
 
 One ZMQ message is exactly two frames: the 8-byte model id (the subscription
-topic) followed by one complete PFMI v2 wire frame.  This module is a thin
-local mirror of the contract in ``pyfmi_interop.zmq_reference``; it exists here
-because the package pins ``pyfmi_interop`` 0.7.0, which predates that module.
-The bridge uses it for both the generic (FMU-facing) and the RPR (federation)
-side.
+topic) followed by one complete PFMI v2 wire frame.  ``Publisher`` and
+``Subscriber`` each build their own socket: the publisher mirrors the
+``[model_id, frame]`` send locally because the pinned ``pyfmi_interop`` release
+predates :mod:`pyfmi_interop.zmq_reference`, and the subscriber can subscribe
+to every topic (``model_id=None``), returns the raw frame without decoding it,
+and drops malformed or wrong-topic messages instead of raising.  The bridge
+uses both for the generic (FMU-facing) and the RPR (federation) side.
 
 Every operation is non-blocking.  ``Subscriber.receive`` drains the queue and
 keeps the newest complete, correctly-addressed two-frame message; malformed
@@ -13,7 +15,9 @@ multipart messages and wrong topics are dropped.  ``LINGER`` is zero, no
 ``CONFLATE`` is set, and no clock is read.
 
 ``pyzmq`` is imported lazily so the package still imports without the optional
-extra; a missing module becomes a :class:`BridgeError` naming the extra.
+extra; a missing module becomes a :class:`BridgeError` naming the extra.  The
+local wire mirror stays until a ``pyfmi-interop`` release after the current pin
+ships ``zmq_reference``; repin first, then consolidate.
 """
 
 from __future__ import annotations
@@ -24,7 +28,7 @@ from typing import Any
 
 from .errors import BridgeError
 
-Address = tuple[str, int]
+Address = tuple[str, int] | str
 
 _MODEL_ID_SIZE = 8
 _SEND_HWM = 4
@@ -69,6 +73,9 @@ class Publisher:
     def send(self, frame: bytes) -> bool:
         """Publish ``frame`` as ``[model_id, frame]``; ``False`` if refused."""
 
+        # Consolidating this into pyfmi_interop.zmq_reference is blocked until
+        # the pinned sibling release (pyfmi-interop 0.7.0, pyproject.toml:29)
+        # ships that module; the pin is immutable, so mirror it locally.
         try:
             self._socket.send_multipart(
                 [self._model_id, bytes(frame)], flags=self._zmq.NOBLOCK

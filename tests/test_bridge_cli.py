@@ -20,7 +20,7 @@ from pyfmi_interop.schema import write_schema  # noqa: E402
 from pyfmi_interop.wire import PayloadFormat  # noqa: E402
 from pysos_rpr import messages  # noqa: E402
 
-from pyfmi_rpr.bridge import run_bridge  # noqa: E402
+from pyfmi_rpr.bridge import BridgeStats, run_bridge  # noqa: E402
 from pyfmi_rpr.cli import main  # noqa: E402
 from pyfmi_rpr.generic import decode_rpr_frame, encode_generic_frame  # noqa: E402
 from pyfmi_rpr.manifest import AdapterManifest, EntityIdentity, Origin  # noqa: E402
@@ -166,3 +166,46 @@ def test_cli_bridge_reports_both_directions(tmp_path, capsys) -> None:
         "rpr_transport",
     }
     assert output["rpr_transport"] == "udp"
+
+
+def test_cli_passes_endpoint_strings_unchanged(tmp_path, capsys, monkeypatch) -> None:
+    write_schema(make_model(), tmp_path)
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps(_MANIFEST), encoding="utf-8")
+    endpoint = f"ipc://{tmp_path / 'rpr.sock'}"
+    seen: dict[str, object] = {}
+
+    class FakeBridge:
+        def __init__(self, plan, **kwargs) -> None:
+            seen.update(kwargs)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc_info: object) -> None:
+            return None
+
+        def run(self, duration_s, *, timestamp_ns, poll_s) -> BridgeStats:
+            return BridgeStats()
+
+    monkeypatch.setattr("pyfmi_rpr.bridge.Bridge", FakeBridge)
+    code = main(
+        [
+            "bridge",
+            "--bundle",
+            str(tmp_path),
+            "--manifest",
+            str(manifest_path),
+            "--rpr-send",
+            endpoint,
+            "--rpr-transport",
+            "zmq",
+            "--duration",
+            "0",
+            "--dry-run",
+        ]
+    )
+    assert code == 0
+    capsys.readouterr()
+    assert seen["rpr_send"] == endpoint
+    assert seen["generic_listen"] == ("0.0.0.0", 5005)

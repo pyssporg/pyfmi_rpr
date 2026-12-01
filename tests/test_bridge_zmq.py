@@ -39,6 +39,7 @@ from pyfmi_rpr.generic import (  # noqa: E402
     encode_rpr_frame,
 )
 from pyfmi_rpr.manifest import AdapterManifest, EntityIdentity, Origin  # noqa: E402
+from pyfmi_rpr.zmq_transport import Publisher, Subscriber  # noqa: E402
 
 _MAPPING = {
     "out_e": "position.x",
@@ -643,6 +644,70 @@ def test_rpr_zmq_matches_the_interop_reference(tmp_path) -> None:
         bridge.close()
         generic_out.close()
         sender.close()
+
+
+# -- Unix domain sockets ---------------------------------------------------
+
+
+def test_ipc_pub_fans_out_to_two_subscribers(tmp_path) -> None:
+    endpoint = f"ipc://{tmp_path / 'bus.sock'}"
+    topic = b"ipc-topi"
+    frame = b"same frame over ipc"
+    context = zmq.Context()
+    publisher = Publisher(context, endpoint, topic)
+    subscribers = [
+        Subscriber(context, endpoint, topic),
+        Subscriber(context, endpoint, topic),
+    ]
+    try:
+        received: list[bytes | None] = [None, None]
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and any(item is None for item in received):
+            publisher.send(frame)
+            for index, subscriber in enumerate(subscribers):
+                datagram = subscriber.receive()
+                if datagram is not None:
+                    received[index] = datagram
+        assert received == [frame, frame]
+    finally:
+        for subscriber in subscribers:
+            subscriber.close()
+        publisher.close()
+        context.term()
+
+
+def test_twoway_bridge_accepts_ipc_endpoint_strings(tmp_path) -> None:
+    plan = _plan(tmp_path, "ipc_twoway")
+    generic_listen = f"ipc://{tmp_path / 'gen_in.sock'}"
+    generic_send = f"ipc://{tmp_path / 'gen_out.sock'}"
+    rpr_listen = f"ipc://{tmp_path / 'rpr_in.sock'}"
+    rpr_send = f"ipc://{tmp_path / 'rpr_out.sock'}"
+    with Bridge(
+        plan,
+        generic_listen=generic_listen,
+        rpr_listen=rpr_listen,
+        rpr_send=rpr_send,
+        generic_send=generic_send,
+        generic_transport="zmq",
+        rpr_transport="zmq",
+    ) as bridge:
+        assert bridge.generic_endpoint == generic_listen
+        assert bridge.rpr_endpoint == rpr_listen
+
+
+def test_ipc_echo_endpoints_are_rejected(tmp_path) -> None:
+    plan = _plan(tmp_path, "ipc_echo")
+    endpoint = f"ipc://{tmp_path / 'echo.sock'}"
+    with pytest.raises(BridgeError, match="own listen endpoint"):
+        Bridge(
+            plan,
+            generic_listen=f"ipc://{tmp_path / 'gen.sock'}",
+            rpr_listen=endpoint,
+            rpr_send=endpoint,
+            generic_send=f"ipc://{tmp_path / 'out.sock'}",
+            generic_transport="zmq",
+            rpr_transport="zmq",
+        )
 
 
 # -- command line ----------------------------------------------------------

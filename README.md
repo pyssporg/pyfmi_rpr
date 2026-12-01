@@ -68,6 +68,25 @@ with bridge:
   PUB bind and `rpr_listen` is the peer the SUB connects to. With
   `generic_transport="zmq"`, `generic_listen` is the peer SUB connect and
   `generic_send` is the local PUB bind. UDP keeps destination/bind semantics.
+- Every endpoint accepts either a `(host, port)` tuple or a full ZMQ endpoint
+  string. For same-machine fan-out without TCP ports, use an `ipc://` path you
+  allocate yourself:
+
+  ```python
+  bridge = Bridge(
+      plan,
+      generic_listen=("127.0.0.1", 5005),
+      rpr_listen="ipc:///tmp/rpr-in.sock",  # SUB connects
+      rpr_send="ipc:///tmp/rpr-out.sock",   # PUB binds
+      generic_send=("127.0.0.1", 5006),
+      rpr_transport="zmq",
+  )
+  ```
+
+  The bind side is the publisher (`rpr_send`, `generic_send`) and the connect
+  side is the subscriber (`rpr_listen`, `generic_listen`); this is unchanged
+  for `ipc://`. The adapter neither allocates paths nor discovers peers. The
+  command line takes the same strings, e.g. `--rpr-send ipc:///tmp/rpr-out.sock`.
 - The generic envelope is rebuilt from the packaged `wire.json` model id, the
   caller's `instance`, a monotonically increasing per-bridge sequence and the
   caller's `timestamp_ns`. The bridge never reads a clock to fill a frame.

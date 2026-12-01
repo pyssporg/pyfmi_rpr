@@ -61,7 +61,7 @@ __all__ = [
     "run_udp_bridge",
 ]
 
-Address = tuple[str, int]
+Address = tuple[str, int] | str
 Direction = str
 
 _PUBLISH = "publish"
@@ -715,15 +715,45 @@ def _failure(direction: str, peer: Address, exc: BaseException) -> FrameFailure:
     )
 
 
+def _endpoint_text(endpoint: Address) -> str:
+    if isinstance(endpoint, str):
+        return endpoint
+    host, port = endpoint
+    return f"tcp://{host}:{port}"
+
+
+def _tcp_host_port(endpoint: Address) -> tuple[str, int] | None:
+    text = _endpoint_text(endpoint)
+    if not text.startswith("tcp://"):
+        return None
+    host, separator, port = text[len("tcp://") :].rpartition(":")
+    if not separator or not host:
+        return None
+    try:
+        return host, int(port)
+    except ValueError:
+        return None
+
+
 def _same_endpoint(left: Address | None, right: Address | None) -> bool:
     if left is None or right is None:
         return False
-    left_host, left_port = left
-    right_host, right_port = right
-    if left_port != right_port or left_port < 0:
+    left_tcp = _tcp_host_port(left)
+    right_tcp = _tcp_host_port(right)
+    if left_tcp is not None and right_tcp is not None:
+        left_host, left_port = left_tcp
+        right_host, right_port = right_tcp
+        if left_port != right_port or left_port < 0:
+            return False
+        wildcard = {"", "0.0.0.0", "::", "localhost"}
+        return (
+            left_host == right_host
+            or left_host in wildcard
+            or right_host in wildcard
+        )
+    if left_tcp is not None or right_tcp is not None:
         return False
-    wildcard = {"", "0.0.0.0", "::", "localhost"}
-    return left_host == right_host or left_host in wildcard or right_host in wildcard
+    return _endpoint_text(left) == _endpoint_text(right)
 
 
 def _require_uint64(value: int, name: str) -> None:

@@ -1,8 +1,10 @@
 # 00-intent — why pyfmi_rpr exists
 
-This folder holds the intent layer for `pyfmi_rpr`: why the package exists and
-the boundary it refuses to cross. A maintainer reads it before deciding whether
-a change belongs here or in a sibling such as `pyfmi_interop`.
+This folder holds the intent layer for `pyfmi_rpr`: the problem it solves, the
+users it serves, the goal it pursues, and the boundary it refuses to cross. A
+maintainer reads it before deciding whether a change belongs here or in a
+sibling such as `pyfmi_interop`; product promises and use cases start one layer
+down.
 
 ## How to read this folder
 

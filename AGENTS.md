@@ -21,11 +21,11 @@ tracks the target. It is not a runtime bridge and it adapts no arbitrary model.
 
 - `src/pyfmi_rpr/sysml/rpr_entity.sysml` — the attribute source: entity state,
   deployment configuration and the RPR contract version.
-- `proto/rpr/v2/` — the committed development projection of the payload
-  vocabulary (`entity.proto`, `spatial.proto`, `platform.proto`); not the wire
-  authority for a built FMU.
-- `_proto/` — committed bindings for the Python helper surface; never edit
-  them by hand. Regenerate with `tools/generate_bindings.sh`.
+- `src/pyfmi_rpr/proto/rpr/v2/` — the committed development projection of the
+  payload vocabulary (`entity.proto`, `spatial.proto`, `platform.proto`); not
+  the wire authority for a built FMU.
+- `src/pyfmi_rpr/_proto/` — committed bindings for the Python helper surface;
+  never edit them by hand. Regenerate with `tools/generate_bindings.sh`.
 - `messages.py` — the public Python surface over the generated bindings:
   constructors, encode/decode, JSON conversion and semantic validation.
 - `schema_paths.py` — generated flat attribute table and payload types, pinned

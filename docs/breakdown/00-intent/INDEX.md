@@ -1,6 +1,6 @@
 ---
 title: Intent
-summary: Why pyfmi_rpr exists, the boundary it keeps, and the product it leaves to its siblings.
+summary: Why pyfmi_rpr exists, the users and goal it serves, and the boundary it keeps.
 ---
 
 # Intent
@@ -9,5 +9,5 @@ summary: Why pyfmi_rpr exists, the boundary it keeps, and the product it leaves 
 
 <!-- pb:index:start -->
 <!-- GENERATED FILE — do not edit. Regenerate with `pb registers`. -->
-- **INFO-001** [Intent](intent.md) — pyfmi_rpr owns the RPR v2 attribute contract and produces the RPR communication FMU as a thin producer over pyfmi_interop
+- **INFO-001** [Intent](intent.md) — pyfmi_rpr exists so integrators can exchange RPR entity state through a ready FMI 2.0 Co-Simulation FMU without owning the RPR wire contract
 <!-- pb:index:end -->

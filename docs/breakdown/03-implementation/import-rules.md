@@ -23,7 +23,7 @@ defect rather than a style choice.
 
 | Module | May import | Must not import |
 | --- | --- | --- |
-| `proto/`, `_proto/` | protobuf runtime | pyfmi, pysos, transport |
+| `src/pyfmi_rpr/proto/`, `src/pyfmi_rpr/_proto/` | protobuf runtime | pyfmi, pysos, transport |
 | `messages` | `_proto`, protobuf runtime | pyfmi, pysos, sockets |
 | `schema_paths` | standard library | pyfmi, pysos |
 | `serialization` | `_proto`, `schema_paths`, protobuf runtime, `pyfmi_interop.ir`/`serialization` | pysos, sockets, clocks, build |

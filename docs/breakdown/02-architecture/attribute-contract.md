@@ -2,7 +2,7 @@
 id: INFO-002
 type: info
 title: Attribute contract
-summary: "Which RPR attributes the FMU exposes, how the flat port maps to payload paths and types, and which leaves are omitted"
+summary: "Which RPR attributes the FMU exposes, the flat port to payload projection, and the leaves the dialect omits"
 date: 2026-12-02
 status: current
 ---
@@ -18,20 +18,19 @@ deployment configuration can leak onto the wire.
 
 ---
 
-`src/pyfmi_rpr/sysml/rpr_entity.sysml` is the attribute source. Its
-`EntityState` port is flat, one attribute per representable payload leaf, and
-serves as both the `entityState` input and the `peerState` output.
-`RprDeployment` carries the endpoint the master binds before initialization and
-never becomes a wire field. `RprContract.version` names the contract the port
-mirrors, `rpr.v2`.
+The bundled SysML definition is the attribute source. Its `EntityState` port is
+flat, one attribute per representable payload leaf, and serves as both the
+`entityState` input and the `peerState` output. `RprDeployment` carries the
+endpoint the master binds before initialization and never becomes a wire field.
+`RprContract.version` names the contract the port mirrors, `rpr.v2`.
 
 The reasonable-attribute rule admits an RPR attribute only when it has a clear
 FMI signal mapping and a documented RPR/DIS meaning. Deployment configuration
 stays out of the payload, while identity, type, marking and force stay payload
-fields, not configuration. A leaf the dialect cannot represent is omitted:
-`spatial.dead_reckoning.parameters` is `bytes`, and the codec defaults it empty.
+fields. A leaf the dialect cannot represent is omitted;
+`spatial.dead_reckoning.parameters` is the current omission.
 
-`schema_paths.py` maps each flat name to its payload path and type, and
-`docs/rpr-mapping.md` owns the semantics. That table is not yet generated from
-this contract: the current generator reads the committed proto descriptors, and
-generating it from the attributes is `IMP-001`.
+The flat-to-payload mapping and its semantics are documented in
+`docs/rpr-mapping.md`; `INFO-007` owns the generated table and `CP-003` owns the
+artifact promise. The attribute contract is the source, not a committed wire
+file.

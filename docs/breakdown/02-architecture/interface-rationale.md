@@ -17,15 +17,20 @@ public contract and leave two explanations of the same choice.
 
 ---
 
-The public surface is attribute-first, not schema-first, because integrators
-depend on RPR names and semantics rather than on a committed `.proto` that
-`pyfmi_interop` may extend. One build path keeps the artifact reproducible and
-removes an architecture or part selector. Two levels of use let a producer call
-the builder or CLI while a payload consumer uses the Python representation to
-construct, validate and encode RPR data without `protoc`. Delegation over
-duplication keeps schema, codec, framing and packaging in `pyfmi_interop`, so
-this package does not grow a parallel build API.
+The public surface has four organizing choices:
 
-The capabilities these choices explain are `CP-001`, `CP-002` and `CP-003`.
-This node is the rationale home; product nodes state the promise and do not
-re-argue why it has this shape.
+1. Attribute-first, not schema-first: integrators depend on RPR names and
+   semantics, while the built schema may be extended by `pyfmi_interop`
+   (`INFO-002`, `INFO-003`).
+2. One build path: the bundled RPR entity is the only model, with no
+   architecture or part selector, so the artifact has one meaning and one
+   reproducibility story (`INFO-004`, `CP-001`).
+3. Two levels of use: a producer calls the builder or CLI, while a payload
+   consumer uses the Python representation to construct, validate and encode
+   data without `protoc` (`CP-001`, `CP-002`).
+4. Delegation over duplication: schema, codec, framing and packaging stay in
+   `pyfmi_interop`, so this package does not grow a parallel build API
+   (`INFO-003`, `INFO-004`).
+
+These choices explain `CP-001`, `CP-002` and `CP-003`. Product states the
+promise; this node owns why the surface has this shape.

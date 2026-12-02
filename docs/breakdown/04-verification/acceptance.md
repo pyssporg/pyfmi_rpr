@@ -17,20 +17,24 @@ misses a promised surface could ship.
 
 ---
 
-Acceptance is judged on observable outputs, not on internal structure. A build
-or release is acceptable when every criterion below holds.
+Build or release is acceptable when every criterion below holds; each cites
+its promise.
 
-- RPR payload data is usable from Python through the exported generated message
-  types and the helpers around them.
-- `build_entity_fmu` builds the bundled `RprEntity` definition and returns
-  according to its documented precedence: the model directory when `build` is
-  false, else the built library when `package` is false, else the FMU path.
-- The built FMU exposes `entityState` inputs, `peerState` outputs, and
-  `transport`, `local_address` and `peer_address` parameters.
-- The built FMU carries the payload schema emitted for that build and
-  `wire.json`.
-- The RPR attribute set and its semantics match `docs/rpr-mapping.md`.
-- Equal inputs produce deterministic bytes.
+- Entry surface (`CP-001`): `build_entity_fmu` builds `RprEntity` and returns
+  model dir, library or FMU per precedence; CLI: `build`, `protocol`.
+- Registration (`CP-001`): `register()` is idempotent; import registers
+  nothing; `exact` is refused and `identity` passes through.
+- Payload surface (`CP-002`): construct, validate, encode, decode and
+  JSON-roundtrip a representative entity without `protoc`; strict decode
+  rejects unknown fields and malformed bytes raise the documented error.
+- Artifact (`CP-003`): FMI 2.0 Co-Simulation with `entityState` inputs,
+  `peerState` outputs and the endpoint parameters; the schema travels with the
+  build, and the exact file set is not asserted.
+- Attribute coverage (`INFO-002`): the exposed set and semantics match
+  `docs/rpr-mapping.md`, including the documented omission.
+- Determinism (`CP-002`): equal payload inputs produce equal bytes; archive
+  byte-equality is not asserted.
+- Boundary (`INFO-001`): no `pysos_*`, transport or scheduling import.
 
-No criterion requires a particular test command or internal implementation;
-each is observable on the built artifact or its Python surface.
+Evidence is the test suite; a release is acceptable when it passes and every
+criterion has an observable check. No particular test command is required.

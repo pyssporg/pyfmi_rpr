@@ -11,11 +11,13 @@ tracks the target. The bundled
 It is **not** a runtime bridge, does not adapt arbitrary models, and has no
 `pysos_*` dependency.
 
-Contributors read [`AGENTS.md`](AGENTS.md). The promised public surface is
-[`docs/breakdown/01-product/public-interface.md`](docs/breakdown/01-product/public-interface.md);
+Contributors read [`AGENTS.md`](AGENTS.md). The product promise starts at
+[`docs/breakdown/01-product/INDEX.md`](docs/breakdown/01-product/INDEX.md), with
+the actor scenarios under
+[`docs/breakdown/01-product/use-cases/INDEX.md`](docs/breakdown/01-product/use-cases/INDEX.md);
 start the breakdown at
-[`docs/breakdown/INDEX.md`](docs/breakdown/INDEX.md) for the architecture,
-implementation and open work.
+[`docs/breakdown/INDEX.md`](docs/breakdown/INDEX.md) for the full stack and open
+work.
 
 ## Install
 
@@ -43,10 +45,10 @@ build=True, package=True)` writes a generated model tree under
 `out_dir/RprEntity.fmu`. It returns the model directory when `build=False`,
 else the built library when `package=False`, else the FMU path.
 
-The build emits the wire schema and `wire.json` under
-`binaries/<platform>/`. The exact `.proto` is a build output: it carries the
-RPR payload plus any `pyfmi_interop` communication artifacts, so the archive is
-authoritative for that FMU rather than a fixed file list.
+The artifact is designed to carry the schema for its payload and `wire.json`
+under `binaries/<platform>/`. The exact `.proto` is a build output: it carries
+the RPR payload plus any `pyfmi_interop` communication artifacts, so the archive
+is authoritative for that FMU rather than a fixed file list.
 
 ```text
 binaries/linux64/RprEntity.so
@@ -54,9 +56,9 @@ binaries/linux64/wire.json
 binaries/linux64/proto/...          # emitted schema, layout follows pyfmi_interop
 ```
 
-Until the thin-wrapper change lands, the `rpr` selection still copies the
-committed `src/pyfmi_rpr/proto/rpr/v2/` tree and emits the codec; the
-architecture node records that gap.
+Until the thin-wrapper change (`IMP-001`) lands, the `rpr` selection still
+copies the committed `src/pyfmi_rpr/proto/rpr/v2/` tree and emits the codec;
+that is the current path, not the target.
 
 ### CLI
 
@@ -65,8 +67,9 @@ python -m pyfmi_rpr build --out out/ --name RprEntity --step-size 0.01
 python -m pyfmi_rpr protocol      # print the bundled SysML definition path
 ```
 
-`--frame-mode` accepts only `identity`: it passes values through unchanged and
-is an interop stand-in, not an RPR conformance claim.
+`--frame-mode` accepts `identity`: it passes values through unchanged and is an
+interop stand-in, not an RPR conformance claim. `exact` is declared but refused
+at runtime rather than approximated.
 
 ## Attribute and helper API
 

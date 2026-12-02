@@ -19,20 +19,22 @@ architecture.
 
 The artifact is an FMI 2.0 Co-Simulation FMU named `RprEntity.fmu` by default.
 It exposes `entityState.*` inputs, `peerState.*` outputs and the `transport`,
-`local_address` and `peer_address` parameters. `CP-001` owns the build entry
-point and `CP-002` owns the Python payload representation.
+`local_address` and `peer_address` parameters. The artifact is always the
+bundled RPR entity; no caller-chosen architecture or part is part of the
+product. `CP-001` owns the build entry point and `CP-002` owns the Python
+payload representation.
 
 | Part | Contract |
 | --- | --- |
 | Kind | FMI 2.0 Co-Simulation. |
-| Default name | `RprEntity`; `build_entity_fmu(name=...)` may replace it. |
+| Default name | `RprEntity`; the build may replace it through `CP-001`'s entry point. |
 | Inputs | `entityState.*` — the state this entity publishes. |
 | Outputs | `peerState.*` — the state received from peers. |
 | Parameters | `transport`, `local_address`, `peer_address`. |
-| Payload | `rpr.v2.PhysicalEntity` inside the PFMI wire envelope. |
-| Schema | The payload schema emitted for that build plus `wire.json`; the exact file set is not promised. |
+| Payload | `rpr.v2.PhysicalEntity`; the wire envelope is not part of this product contract. |
+| Schema | The schema for that build travels with the FMU; the exact file set is not promised. |
 
-The PFMI wire envelope carries the payload; its version is owned by
-`pyfmi_interop` and is not pinned in this product contract. No arbitrary
-architecture and no part selector are exposed. The build-emitted schema gap is
-`IMP-001`.
+The schema carried by the archive is authoritative for that FMU, and a consumer
+reads it from the artifact rather than assuming a fixed file list. The product
+does not claim byte-identical FMU archives; payload encoding determinism is
+`CP-002`'s promise.

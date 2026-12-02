@@ -2,7 +2,7 @@
 id: INFO-001
 type: info
 title: Intent
-summary: "pyfmi_rpr owns the RPR v2 attribute contract and produces the RPR communication FMU as a thin producer over pyfmi_interop"
+summary: "pyfmi_rpr exists so integrators can exchange RPR entity state through a ready FMI 2.0 Co-Simulation FMU without owning the RPR wire contract"
 date: 2026-12-02
 status: current
 ---
@@ -11,26 +11,27 @@ status: current
 
 ## Purpose
 
-The maintainer deciding whether a change belongs in `pyfmi_rpr` uses this node
-to judge it against the package boundary; without it, work drifts into runtime
-bridging or a duplicate schema and build owner.
+The integrator or maintainer uses this node to decide whether a proposed change
+serves the RPR entity exchange vision; without it, the package drifts into
+runtime bridging or generic FMU tooling.
 
 ---
 
-`pyfmi_rpr` owns the predefined RPR v2 protocol and produces the RPR
-communication FMU. Protocol ownership is the RPR attribute contract: the
-entity-state attributes the FMU exposes, their names, types and semantics, and
-the documented RPR/DIS mapping. The wire schema is not that authority; it is
-designed as a build output that `pyfmi_interop` emits and extends with its
-communication artifacts when the FMU is built.
+`pyfmi_rpr` exists so an integrator can put an RPR entity into a simulation
+without owning its schema, codec or wire contract. The product is an FMI 2.0
+Co-Simulation FMU that publishes this entity's RPR state, exposes the state
+received from peers, and carries the payload schema for that build. A Python
+form lets a producer assemble, validate and inspect the payload without
+`protoc`.
 
-The package is designed as a thin producer over `pyfmi_interop`. It selects the
-RPR payload contract and targets delegation of schema emission, code generation,
-compilation and packaging; it is not a runtime bridge and not a second schema,
-code-generation or build owner.
+The users are the simulation integrator composing the FMU into a master and the
+Python producer assembling or checking payloads. It gives them one predefined
+RPR v2 entity contract, one artifact boundary and one payload representation;
+generic FMU generation, codec, framing and packaging stay with
+`pyfmi_interop`.
 
-The boundary is fixed: no arbitrary architecture ingestion, no caller-chosen
-part selector, no transport, socket loop or scheduler, no `pysos_*` dependency,
-and no promise of exact `.proto` bytes. The Python representation of RPR data is
-part of enabling use, but the contract itself belongs to the product layer and
-is not defined here.
+The goal is exchange of RPR-derived entity state through the FMU without a
+second schema authority, a runtime bridge or a `pysos_*` dependency. The package does not adapt arbitrary architectures, choose a
+caller-selected part, own transport, scheduling or live traffic, or promise a
+fixed wire file set; those boundaries keep it an RPR producer rather than a
+simulation framework.

@@ -2,7 +2,7 @@
 id: INFO-003
 type: info
 title: Wire schema
-summary: "The RPR payload is rpr.v2.PhysicalEntity; the current selection copies a proto tree and IMP-001 targets a build-emitted schema"
+summary: "The RPR payload is rpr.v2.PhysicalEntity, and the schema inside a built FMU is the authority for that build"
 date: 2026-12-02
 status: current
 ---
@@ -17,17 +17,16 @@ development projection can be mistaken for the wire contract of every build.
 
 ---
 
-The RPR payload message is `rpr.v2.PhysicalEntity`. The architecture target
-treats the wire `.proto` and `wire.json` as build outputs, so `pyfmi_interop`
-may add the shared `Value` oneof, the model-id signal, reserved ranges,
-descriptor metadata and framing fields to the schema it emits.
+The RPR payload message is `rpr.v2.PhysicalEntity`. The schema inside a built FMU
+is authoritative for that FMU; it is a build output, not a committed file, so
+`pyfmi_interop` may add the wire envelope, shared values, model-id signal,
+reserved ranges, descriptor metadata and framing fields to the schema it emits.
 
-The current selection still copies the committed `proto/rpr/v2/*.proto` tree:
-`schema_files` returns that tree, `emit_schema` writes it plus `wire.json`, and
-`cmake_proto_sources` compiles it. `IMP-001` owns the target of emitting the
-payload schema from the attribute contract and delegating schema and codec
-emission.
+The selection resolves RPR attributes; schema and codec emission are currently
+its responsibility as well, not a separate seam. The exact file set is not a
+stable promise; a consumer reads the schema the archive carries under its
+platform binary directory rather than assuming the committed tree.
 
-The schema inside a built FMU is authoritative for that FMU, and the exact file
-set is not a stable promise. A consumer reads the schema the archive carries
-under its platform binary directory rather than assuming the committed tree.
+`INFO-002` owns the attribute contract, `INFO-004` owns the delegation boundary
+and `CP-003` owns the artifact promise. The current selection still carries
+schema and codec detail; `IMP-001` records the delegation change.

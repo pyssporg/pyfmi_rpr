@@ -1,36 +1,31 @@
-"""FMU-side adapter between the realtime IR and the RPR-derived vocabulary.
+"""The predefined RPR protocol and its communication FMU builder.
 
-``pyfmi_rpr`` projects :class:`pyfmi_interop.ir.ModelDefinition` signals onto
-the messages in :mod:`pysos_rpr.messages`, so that one real-time FMU can publish
-its outputs as RPR entity state and subscribe its inputs from the same
-vocabulary.  The adapter translates; it never becomes a second vocabulary.
+``pyfmi_rpr`` owns the RPR v2 attribute contract: the bundled SysML definition,
+the flat attribute table and the RPR/DIS mapping. It builds one artifact, the
+RPR entity communication FMU, as a thin wrapper over :mod:`pyfmi_interop`; the
+wire schema is a build output and may include interop communication artifacts.
 
-Entity identity — site, application, entity, marking, force and exercise —
-comes from the federation manifest that launches the FMU, never from the model
-definition: one model may be instantiated as several entities in one
-federation.
-
-The codec and the generic wire helpers live in their own modules so importing
-the package does not import ``pysos_rpr``; :class:`pyfmi_rpr.bridge.Bridge`
-drives both directions from the step loop with a caller-supplied timestamp.
+This package is not a runtime bridge, does not adapt arbitrary models, and has
+no dependency on any ``pysos_*`` package.
 """
 
 from __future__ import annotations
 
+from .build import build_entity_fmu
 from .definitions import rpr_entity
-from .manifest import AdapterManifest, EntityIdentity, Frame, Origin
-from .projection import ProjectionEntry, ProjectionPlan, projection_plan
+from .schema_paths import PROTO_TYPES, SCHEMA_PATHS
+from .serialization import FRAME_MODE, RprSerialization, backend, register
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
-    "AdapterManifest",
-    "EntityIdentity",
-    "Frame",
-    "Origin",
-    "ProjectionEntry",
-    "ProjectionPlan",
+    "FRAME_MODE",
+    "PROTO_TYPES",
+    "RprSerialization",
+    "SCHEMA_PATHS",
     "__version__",
-    "projection_plan",
+    "backend",
+    "build_entity_fmu",
+    "register",
     "rpr_entity",
 ]

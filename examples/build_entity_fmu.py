@@ -1,20 +1,13 @@
-"""Build the RPR entity definition into a standalone CS FMU."""
+"""Build the predefined RPR entity definition into a standalone CS FMU."""
 
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
-from pyfmi_rpr import rpr_entity
+from pyfmi_rpr import build_entity_fmu
 
 DEFAULT_OUT = Path("build") / "examples" / "entity"
-
-
-def build(out_dir: Path) -> Path:
-    """Generate, build and package the entity FMU into ``out_dir``."""
-    from pysos_rpr.projection import generate_entity_adapter
-
-    return generate_entity_adapter(rpr_entity(), out_dir)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -27,7 +20,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    print(f"FMU: {build(args.out)}")
+    print(f"FMU: {build_entity_fmu(args.out)}")
     return 0
 
 

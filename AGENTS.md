@@ -12,68 +12,79 @@ intent, stop and surface the conflict; do not implement it silently.
 
 ## Repository focus
 
-`pyfmi_rpr` is the FMU-side adapter that projects the realtime IR from
-`pyfmi_interop.ir` onto the RPR-derived vocabulary in `pysos_rpr.messages`. It
-publishes FMU outputs and subscribes FMU inputs; it owns neither side.
+`pyfmi_rpr` owns the predefined RPR v2 protocol and builds the RPR
+communication FMU as a thin wrapper over `pyfmi_interop`. It defines the
+reasonable RPR attributes; the wire `.proto` is emitted during the FMU build
+and may include `pyfmi_interop` communication artifacts. It is not a runtime
+bridge and it adapts no arbitrary model.
 
-Translation happens at the **wire boundary**, not in generated code.
-
-- `manifest` — identity, explicit WGS84 origin, model-side frame, signal map.
-- `projection` — the pure plan: signal -> canonical RPR attribute.
-- `frames` — local WGS84/ECEF/ENU/body conversions; no `pysos_interop`.
-- `codec` — values -> RPR payload and back, with frame conversion.
-- `generic` — decode/encode the `pyfmi_interop` envelope and `<Model>Payload`
-  dynamically from the packaged `wire.json`; no `protoc` at runtime.
-- `bridge` — `Bridge`: two-way PFMI generic-wire <-> PFMI RPR frames over UDP
-  or ZeroMQ, one lifecycle, caller-supplied timestamps, no threads.
-- `cli` — `python -m pyfmi_rpr plan|bridge`.
-- `definitions` — `rpr_entity()` locates the packaged `sysml/rpr_entity.sysml`
-  port owned here; the protobuf contract stays in `pysos_rpr` (see
-  `docs/breakdown/02-architecture/layers.md`).
-- It depends on exactly two sibling releases and the protobuf runtime; the
-  optional `zmq` extra adds `pyzmq` for the ZeroMQ transports.
+- `sysml/rpr_entity.sysml` — the attribute source: entity state, deployment
+  configuration and the RPR contract version.
+- `proto/rpr/v2/` — the committed development projection of the payload
+  vocabulary (`entity.proto`, `spatial.proto`, `platform.proto`); not the wire
+  authority for a built FMU.
+- `_proto/` — committed bindings for the Python helper surface; never edit
+  them by hand. Regenerate with `tools/generate_bindings.sh`.
+- `messages.py` — the public Python surface over the generated bindings:
+  constructors, encode/decode, JSON conversion and semantic validation.
+- `schema_paths.py` — generated flat attribute table and payload types, pinned
+  by `tools/generate_schema_paths.py`.
+- `serialization.py` — the `rpr` selection in `pyfmi_interop`'s registry. The
+  thin-wrapper target is to resolve RPR attributes and delegate schema and
+  codec emission; it currently still ships the committed proto tree and emits
+  the codec.
+- `build.py` — `build_entity_fmu(out_dir, ...)`, the only model-creation entry
+  point. It loads the bundled `rpr_entity()` definition with `pycps_sysml`,
+  lowers it to a `ModelDefinition`, registers the selection, then generates,
+  builds and packages with `pyfmi_interop`.
+- `definitions.py` — `rpr_entity()` returns the packaged
+  `sysml/rpr_entity.sysml` path.
+- `cli.py` — `python -m pyfmi_rpr build|protocol`.
+- Dependencies are exactly `pyfmi-interop` 0.7.0, `pycps_sysml` 0.4.0 (both
+  immutable release-wheel URLs) and the protobuf runtime.
 
 ## Hard constraints
 
-- **Translation only.** This package does not own the IR, the vocabulary, or
-  the wire envelope. A change to a payload shape belongs upstream, in
-  `pyfmi_interop` or `pysos_rpr`. Do not change generated model code.
-- **No second vocabulary.** Do not define message-shaped dataclasses that
-  mirror the protobuf messages; construct and consume the generated messages.
-- **Identity comes from the federation manifest.** Never read site,
-  application, entity or marking out of a model definition, and never add them
-  to the IR. `entity_identifier.*` is not a legal mapping target.
-- **No hidden origin.** Every frame conversion takes the manifest origin.
-  There is no global or process-wide default.
+- **Attributes are the source.** The bundled SysML definition and its field
+  semantics decide which RPR attributes the FMU exposes. `messages.py`, the
+  mapping and the emitted schema follow; a field is not added by editing a
+  committed wire `.proto`.
+- **The wire schema is a build output.** The FMU build emits the `.proto` and
+  `wire.json` and may include `pyfmi_interop` artifacts: the shared `Value`
+  oneof, model-id signal, reserved ranges, descriptor or framing metadata. No
+  committed `.proto` is the wire authority for a built FMU.
+- **Do not reimplement `pyfmi_interop`.** Schema emission, codec generation,
+  the wire envelope and packaging belong to that package. `pyfmi_rpr` selects
+  the RPR payload contract and resolves attributes to the payload.
+- **No second schema authority.** Do not hand-write message-shaped dataclasses
+  that mirror the payload, and do not make a committed `.proto` the source of
+  truth for a built FMU; construct and consume the generated messages.
+- **Build, do not bridge.** This package does not translate live traffic, own
+  a transport, schedule steps, or adapt an arbitrary architecture. Those are
+  runtime and orchestrator concerns elsewhere.
+- **No `pysos_*` dependency.** Nothing under `src/`, `tests/` or `examples/`
+  imports `pysos_rpr` or `pysos_interop`; there is no compatibility shim.
 - **Sibling pins are immutable release-wheel URLs.** Do not relax them to PyPI
   names or version ranges; a sibling rebuild must not silently change this
   package.
-- **`pysos_interop` is dev-only.** Never import it at runtime; it is only a
-  parity oracle in tests.
-- **The seam stays honest.** A placeholder raises; it never returns an empty or
-  partial plan that a caller could mistake for a complete one.
-- **No scheduling.** The adapter converts values at the step boundary. The
-  bridge drains both directions synchronously from caller-driven `step`/`run`;
-  threads, clocks and run control belong to the runtime and its orchestrator.
-  Frame content never comes from a clock read.
-- **No echo.** Publish and subscribe are separate paths with separate sockets
-  and encoders: RPR in can only leave as generic wire, generic wire in can only
-  leave as RPR.
-- **Deterministic bytes.** No clock reads. Every timestamp, sequence and
-  instance id is caller-supplied.
+- **Bundled definition only.** `build_entity_fmu` takes no architecture or
+  `part` argument; it builds `rpr_entity()` and nothing else.
+- **Deterministic bytes.** Generation, encoding and packaging read no clock;
+  equal inputs produce equal output.
 
 ## Code guidelines
 
 - `src/` layout, Python >= 3.11, line length 100, ruff `E`, `F`, `I`, `B`.
-- Frozen dataclasses and explicit arguments; no hidden global state and no
-  process-wide identity.
+- Frozen dataclasses and explicit arguments; no hidden global state.
 - Tests pin the package contract: version, the exact sibling distribution
-  versions, and the imports the adapter promises.
+  versions, the public API, RPR attribute coverage and wire compatibility. The
+  current suite still pins the copied `.proto` tree; reduce that to
+  generated-schema presence when the build-emitted schema lands.
 
 ## Environment
 
-- Install: `pip install -e .` (or `--no-deps` inside a workspace where the
-  pinned sibling wheels are already present).
+- Install: `pip install -e ".[dev]"` (or `--no-deps` inside a workspace where
+  the pinned sibling wheels are already present).
 - Tests: `python -m pytest`; lint: `python -m ruff check src tests`.
-- Tests that need the `pysos_rpr` release wheel skip when it is not installed;
-  CI installs it anonymously and runs them on every supported Python.
+- Tests that need the toolchain skip when `cmake`, `ninja`, `g++` or `protoc`
+  is missing.

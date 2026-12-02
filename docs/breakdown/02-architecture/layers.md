@@ -1,182 +1,139 @@
+---
+id: INFO-002
+type: info
+title: Layers
+summary: "How pyfmi_rpr defines the RPR attributes and delegates the wire schema, codec and packaging to pyfmi_interop"
+date: 2026-12-02
+status: current
+---
+
 # Layers
 
-The package is an edge adapter with one translation boundary: the generic wire.
-It imports the IR and the vocabulary; neither imports it back.
+## Purpose
+
+The maintainer uses this node to see which layer owns each RPR concern and to
+keep `pyfmi_rpr` a thin wrapper over `pyfmi_interop`, not a second schema or
+build system.
+
+---
+
+The package has two responsibilities: define the RPR v2 attribute contract and
+produce the RPR communication FMU. Under the target contract, the wire schema
+is produced during the build; no layer below `pyfmi_interop` owns a committed
+`.proto` as the wire authority.
 
 ```
-cli / bridge            plan, two-way PFMI publish + subscribe (UDP/ZMQ)
+cli                         build | protocol
      |
-  codec                 values <-> RPR payload, frame conversion
+  build                     load bundled SysML -> ModelDefinition -> FMU
      |
- projection             signal -> canonical RPR attribute (pure)
+serialization               RPR selection in pyfmi_interop
      |
-  manifest              identity, explicit origin, frame, mapping
+  schema_paths              flat attribute -> RPR payload path and type
      |
-pyfmi_interop.ir/schema/wire      pysos_rpr.messages
-     |                                  |
-  ModelDefinition, Signal          EntityIdentifier, EntityType,
-  Direction, wire.json             Marking, Spatial, Platform, Aircraft
+  messages                  RPR helpers and semantic validation
+     |
+rpr_entity.sysml            RPR attributes: entity state, deployment, contract
+     |
+pyfmi_interop               IR, schema emission, codec, envelope, packaging
 ```
 
-`frames` is a leaf helper used by `codec` and the parity tests. `bundle` is
-the file-I/O adapter that loads a packaged directory and calls `projection`.
+`definitions.rpr_entity()` resolves `sysml/rpr_entity.sysml`, the attribute
+source `build` lowers. The emitted `.proto` is a build output, not a second
+committed authority.
 
-## `manifest`
+## Attribute contract
 
-`AdapterManifest` is the adapter's own input model: `EntityIdentity`
-(`site`, `application`, `entity`, `marking`, `force`, `exercise`), an explicit
-WGS84 `Origin`, a `Frame` (`enu` or `ecef`) for position and linear kinematics,
-and the `signal -> RPR attribute` mapping. It validates strictly and raises
-`ManifestError`. No default origin and no process-wide identity exist.
+`src/pyfmi_rpr/sysml/rpr_entity.sysml` is the source for which RPR attributes
+are exposed. `EntityState` is the flat entity-state port used as both
+`entityState` (input) and `peerState` (output); `RprDeployment` is
+initialization configuration and never a wire field; `RprContract.version`
+names the RPR contract the port mirrors.
 
-`exercise` is carried but not encoded: `pysos_rpr` 0.1.0 has no exercise field.
+The "reasonable attribute" rule is: expose an RPR attribute only when it has a
+clear FMI signal mapping and a documented RPR/DIS meaning; keep deployment and
+identity configuration out of the payload; omit leaves the FMI dialect cannot
+represent. The current omission is `spatial.dead_reckoning.parameters`, a
+`bytes` field the codec defaults to empty. `schema_paths.py` maps each flat
+port name to the payload path and type, and `docs/rpr-mapping.md` owns the
+semantics.
 
-## `projection`
+## Wire schema
 
-`ProjectionEntry` binds one non-parameter IR signal (`signal_name`,
-`value_reference`, `data_type`, `direction`) to one canonical RPR `target`.
-`ProjectionPlan` is the publish and subscribe tuple for one instance, the model
-identity (`model_id`, payload message, guid, step size), the manifest identity,
-origin and frame, and the static entity type / platform / dead-reckoning
-values.
+In the target, `pyfmi_interop` emits the `.proto` and `wire.json` during
+`generate_model`. The RPR payload message remains `rpr.v2.PhysicalEntity`, but
+the emitted package may also carry `pyfmi_interop` communication artifacts:
+the shared `Value` oneof, model-id signal, reserved field ranges, descriptor
+metadata and framing fields. The archive carries the schema emitted for that
+build under `binaries/<platform>/`.
 
-`projection_plan(definition | wire.json mapping, manifest)` is a pure function
-of its in-memory inputs: it reads no file, socket or clock. It rejects unknown,
-duplicate, unmapped, identity-owned and type-incompatible targets by signal
-name.
+The current implementation does not yet meet that contract:
 
-The canonical target paths are the protobuf paths and are an offline copy of
-the pinned `pysos_rpr` vocabulary. `projection` must not import `pysos_rpr`
-(the layers rule and the package-import test), and the wheel is absent in a
-checkout without the release asset, so the copy is kept and annotated at
-`_TARGET_ALIASES`.
+- Now: `RprSerialization.schema_files` copies the committed
+  `proto/rpr/v2/*.proto` tree, `emit_schema` writes those files, and
+  `cmake_proto_sources` compiles that static tree. `generate_codec` also lives
+  in this package.
+- Target: emit the RPR payload schema from the attribute contract and let
+  `pyfmi_interop` add its artifacts; the committed `.proto` tree becomes a
+  development reference, not the FMU wire authority.
+- Done when: the RPR selection no longer ships a static `.proto` tree or owns
+  codec generation, and tests assert attribute coverage and generated schema
+  presence rather than exact packaged proto bytes.
 
-`plan_from_bundle` lives in `bundle`; the loader reads the packaged directory,
-cross-checks the proto and delegates to the pure `projection_plan`. Short
-aliases such as `position.x`, `orientation.yaw`, `velocity.z`,
-`angular_velocity.x`, `acceleration.y`, `marking`, `force`, `dr.algorithm` and
-`platform.kind` are folded onto the canonical paths before the plan is built.
+## Thin wrapper
 
-## `bundle`
+`RprSerialization` is the `rpr` selection in `pyfmi_interop`'s serialization
+registry. It declares `format_id = 1`, `format_version`, `payload_message =
+"PhysicalEntity"` and `proto_package = "rpr.v2"`. Its target job is to select
+the RPR payload contract and resolve FMI signals to RPR attributes; schema
+emission, codec generation, the wire envelope and packaging belong to
+`pyfmi_interop`.
 
-`plan_from_bundle(directory, manifest)` is the file-I/O boundary. It finds and
-reads `wire.json` under an extracted `.fmu`, cross-checks the packaged
-`<Model>.proto` (payload message and `Value` field ids), and calls
-`projection_plan`. It is the only file-reading module; `projection` never
-touches the filesystem.
+`build_entity_fmu(out_dir, *, name=None, step_size_s=None,
+frame_mode=FRAME_MODE, build=True, package=True)` is the only model-creation
+entry point:
 
-## `frames` and `codec`
+1. `register()` the RPR selection and validate `frame_mode`.
+2. `pycps_sysml.load(rpr_entity(), pycps_sysml.core_definitions())` loads the
+   bundled definition.
+3. `component_interface` lowers the `RprEntity` part to a `ModelDefinition`;
+   parameters, inputs and outputs keep their SysML causality.
+4. `pyfmi_interop.generate_model` emits the model tree and wire schema.
+5. `build_model` compiles, and `package_fmu` writes `<out_dir>/<name>.fmu`.
 
-`frames` implements WGS84 geodetic -> ECEF, ENU <-> ECEF and body <-> ENU
-conversions locally. It never imports `pysos_interop`; a development-only test
-compares the results with `pysos_interop.geo` within 1e-6 m.
+There is no arbitrary architecture argument and no `part` public option.
 
-`codec` owns the value translation:
+## Python helper surface
 
-- position is ECEF in RPR; the model side is ENU relative to the manifest origin
-  or ECEF;
-- velocity and acceleration are body-frame in RPR; the model side is ENU or
-  ECEF and is rotated with the Euler attitude;
-- orientation is Z-Y-X `(psi, theta, phi)` = `(yaw, pitch, roll)` radians,
-  matching `pysos_interop.EntityState.orientation_rps`;
-- angular velocity is body-frame rad/s.
+`messages.py` re-exports generated types and adds constructors, deterministic
+`encode`, strict and non-strict `decode`, JSON conversion and `validate`.
+`schema_paths.py` is generated from the attribute contract and carries
+`SCHEMA_PATHS`, `PROTO_TYPES` and `OMITTED_BYTES`.
 
-`to_rpr(plan, values, t)` and `from_rpr(plan, payload)` use
-`pysos_rpr.messages` for encoding and decoding. `t` is accepted and not
-encoded: RPR has no time field, and the codec never reads a clock.
+The committed `_proto/` bindings back this helper surface and the development
+tests. They are not the authoritative wire schema of a built FMU; regeneration
+through `tools/generate_bindings.sh` and `tools/generate_schema_paths.py` is a
+development step, not part of the FMU build.
 
-## `generic` and `bridge`
+## CLI and package surface
 
-`generic` reconstructs the model's `<Model>Payload` protobuf dynamically from
-the plan (which was built from `wire.json`), so decoding a real generic frame
-needs no `protoc` and no generated code. `pyfmi_interop.wire` owns the 56-byte
-PFMI v2 envelope on both sides. `encode_generic_frame` rebuilds the generic
-envelope from the packaged `wire.json` model id, a caller-supplied instance id
-and timestamp, and the bridge's monotonic sequence. `encode_rpr_frame` wraps the
-unchanged `rpr.v2.PhysicalEntity` bytes as `PayloadFormat.PROTOBUF` under the
-plan's model id. `decode_rpr_frame` accepts any peer model id, because each
-federation peer publishes under its own id, and rejects non-protobuf payloads.
+`python -m pyfmi_rpr build --out DIR [--name NAME] [--step-size S]
+[--frame-mode identity]` calls `build_entity_fmu` and prints the FMU path.
+`python -m pyfmi_rpr protocol` prints the bundled SysML path.
 
-`bridge` owns both directions with one lifecycle. The publish path receives
-generic frames on `generic_listen` and sends PFMI RPR frames to `rpr_send`; the
-subscribe path receives PFMI RPR frames on `rpr_listen` and sends generic
-frames to `generic_send`. Each side selects `udp` or `zmq`. UDP carries one
-whole frame per datagram. ZMQ carries the standard two-frame message
-`[8-byte model-id topic, whole PFMI frame]`; PUB binds and SUB connects, so the
-meaning of `rpr_send`/`rpr_listen` and `generic_send`/`generic_listen` flips
-between the transports. The paths share no socket, endpoint or encoder, so a
-received RPR frame can only leave as generic wire and a received generic frame
-can only leave as RPR. `step` drains queued frames, `run(duration,
-timestamp_ns=...)` polls with waits of at most 1 ms, and there is no thread and
-no clock read for frame content. `dry_run` translates without sending.
-
-Malformed frames are recoverable and reported: `BridgeStats.failures` carries
-`(direction, peer endpoint, error)` for each, and `raise_on_bad_frame` turns
-them into a `BridgeError` with the same attribution. Bind and send failures
-raise `BridgeError` naming the direction and endpoint.
-
-## RPR SysML port
-
-`src/pyfmi_rpr/sysml/rpr_entity.sysml` is this repository's asset, resolved by
-`pyfmi_rpr.rpr_entity()`. It declares one flat
-`port def EntityState`, one attribute per `pysos_rpr` proto leaf, because the
-dialect has no struct/record type. `RprEntity` uses it twice: `in port
-entityState` is the state this entity publishes, supplied by the model and
-encoded onto the wire, and `out port peerState` is the peer state received from
-the wire and exposed to the simulation. Deployment is initialization
-configuration, not a wire field: `in port parameters : RprDeployment` carries
-`transport`, `bind_address` and `peer_address`, which a master binds per
-instance before initialization. The vocabulary, its protobuf bindings and
-the flat-name table (`pysos_rpr.schema_paths`) stay upstream in `pysos_rpr`;
-this repository owns the port shape and may add or remove ports, metadata or
-parameters without changing the protobuf contract. An `RprContract` attribute
-on `RprEntity` names the proto package the port mirrors, so a consumer can
-reject a stale asset without importing the schema table. Both the sdist and the
-wheel ship the file under `pyfmi_rpr/sysml/`, so a consumer reads it through the
-accessor instead of a checkout path.
+`pyfmi_rpr.__init__` exports `build_entity_fmu`, `rpr_entity`,
+`RprSerialization`, `backend`, `register`, `FRAME_MODE`, `SCHEMA_PATHS`,
+`PROTO_TYPES` and `__version__`.
 
 ## Rules
 
-| Layer | May import | Must not import |
+| Module | May import | Must not import |
 | --- | --- | --- |
-| `manifest` | stdlib, `errors` | pyfmi, pysos, sockets |
-| `projection` | `manifest`, `pyfmi_interop.ir/schema/wire` | `pysos_rpr`, `pysos_interop`, sockets, clocks, filesystem |
-| `bundle` | `projection`, `manifest`, `errors`, stdlib json/re/zipfile | `pysos_rpr`, `pysos_interop`, sockets, clocks |
-| `frames` | `manifest`, stdlib | `pysos_interop`, pyfmi, pysos_rpr |
-| `codec` | `manifest`, `projection`, `frames`, `pysos_rpr.messages` | `pysos_interop`, sockets, clocks |
-| `generic` | `projection`, `codec`, `pyfmi_interop.wire` | sockets, clocks |
-| `bridge` | `codec`, `generic`, `zmq_transport`, stdlib sockets/select | run control, schedulers, threads |
-| `zmq_transport` | `errors`, lazy `pyzmq` | codec, projection, clocks, run control |
-| package `__init__` | `.definitions`, `.manifest`, `.projection` | `pysos_rpr`, wire code, bridge, scheduling |
-
-## Direction of a projection
-
-A signal's `Direction` decides where it goes and is never inferred from its
-name:
-
-- `OUTPUT` becomes a **publish** entry: FMU value to RPR attribute.
-- `INPUT` becomes a **subscribe** entry: RPR attribute to FMU value.
-- `PARAMETER` is projected in neither direction; it configures the model.
-
-Identity is not modelled here at all. The plan carries the manifest's identity
-so the caller can construct `pysos_rpr.messages.EntityIdentifier` without the
-model ever holding it.
-
-## Runtime boundary
-
-`bundle` is the only file I/O and `bridge` is the only socket I/O. The bridge
-does not schedule itself: the caller owns the step loop, supplies every
-timestamp, and calls `step` or `run`; the plan and codec stay pure, and
-`bundle` only reads the packaged directory and hands in-memory data to the pure
-projection. An FMU runtime that already has a socket can keep using
-`run_bridge` for the publish direction, but the two-way lifecycle is `Bridge`.
-
-Proof of both directions over real UDP: `tests/test_bridge_twoway.py` runs two
-bridge instances with distinct packaged bundles and manifest identities on
-loopback, exchanges PFMI RPR frames in both directions and asserts the projected
-values within tolerance. `tests/test_bridge_zmq.py` repeats the RPR side over
-real ZMQ sockets, accepts a peer model id, and checks the interop reference
-transport when it is installed. A manual generated-model check builds one
-codegen fixture with `-DPYFMI_INTEROP_WIRE=protobuf` and decodes the frame
-printed by its `wire_conformance` binary through
-`pyfmi_rpr.bundle.plan_from_bundle`; the full FMU run is not part of the suite.
+| `proto/`, `_proto/` | protobuf runtime | pyfmi, pysos, transport |
+| `messages` | `_proto`, protobuf runtime | pyfmi, pysos, sockets |
+| `schema_paths` | standard library | pyfmi, pysos |
+| `serialization` | `schema_paths`, `pyfmi_interop.ir/serialization`, committed `_proto` only while the selection remains local | pysos, sockets, clocks, build |
+| `definitions` | standard library, `importlib.resources` | pyfmi, pysos |
+| `build` | `definitions`, `serialization`, `pyfmi_interop`, `pycps_sysml` | pysos, sockets, run control |
+| `cli` | `build`, `definitions`, `serialization` | pysos, transport |
+| package `__init__` | `build`, `definitions`, `schema_paths`, `serialization` | pysos, sockets, scheduling |

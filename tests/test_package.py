@@ -1,21 +1,35 @@
-"""Package contract: version, pinned distributions, imports and the seam."""
+"""Package contract: version, pinned distributions, public API and imports."""
 
 from __future__ import annotations
 
 import importlib.metadata
-import importlib.util
+import subprocess
+import sys
 
 import pytest
 
 import pyfmi_rpr
 
-# A checkout without the release wheels still has to collect and run this
-# suite, so the vocabulary checks report a skip instead of an import error.
-HAS_RPR = importlib.util.find_spec("pysos_rpr") is not None
-
 
 def test_version() -> None:
-    assert pyfmi_rpr.__version__ == "0.2.0"
+    assert pyfmi_rpr.__version__ == "0.3.0"
+
+
+def test_public_api() -> None:
+    expected = {
+        "FRAME_MODE",
+        "PROTO_TYPES",
+        "RprSerialization",
+        "SCHEMA_PATHS",
+        "__version__",
+        "backend",
+        "build_entity_fmu",
+        "register",
+        "rpr_entity",
+    }
+    assert set(pyfmi_rpr.__all__) == expected
+    for name in expected:
+        assert hasattr(pyfmi_rpr, name), name
 
 
 def test_ir_and_wire_import() -> None:
@@ -29,49 +43,39 @@ def test_ir_and_wire_import() -> None:
     assert callable(pyfmi_interop.schema.build_schema)
 
 
-@pytest.mark.skipif(not HAS_RPR, reason="pysos-rpr release wheel is not installed")
-def test_vocabulary_import() -> None:
-    from pysos_rpr import messages
+def test_sysml_import() -> None:
+    import pycps_sysml
 
-    assert callable(messages.encode)
-    assert callable(messages.decode)
+    assert pycps_sysml.__version__ == "0.4.0"
+    assert callable(pycps_sysml.load)
+    assert callable(pycps_sysml.core_definitions)
+
+
+def _distribution_version(name: str) -> str:
+    try:
+        return importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:  # pragma: no cover
+        pytest.skip(f"{name} release wheel is not installed")
 
 
 def test_pinned_ir_version() -> None:
-    assert importlib.metadata.version("pyfmi-interop") == "0.7.0"
+    assert _distribution_version("pyfmi-interop") == "0.7.0"
 
 
-@pytest.mark.skipif(not HAS_RPR, reason="pysos-rpr release wheel is not installed")
-def test_pinned_vocabulary_version() -> None:
-    assert importlib.metadata.version("pysos-rpr") == "0.2.0"
+def test_pinned_sysml_version() -> None:
+    assert _distribution_version("pycps_sysml") == "0.4.0"
 
 
-def test_projection_plan_is_available_and_identity_is_manifest_owned() -> None:
-    from pyfmi_interop.ir import DataType, Direction, ModelDefinition, Signal
+def test_messages_surface_is_available() -> None:
+    from pyfmi_rpr import messages
 
-    from pyfmi_rpr.manifest import AdapterManifest, EntityIdentity, Origin
-
-    definition = ModelDefinition(
-        name="demo",
-        guid="demo-guid",
-        step_size_s=0.01,
-        signals=(Signal("x", 1, DataType.REAL, Direction.OUTPUT),),
-    )
-    manifest = AdapterManifest(
-        identity=EntityIdentity(site=1, application=2, entity=3),
-        origin=Origin(57.7, 12.9, 100.0),
-        mapping={"x": "position.x"},
-    )
-    plan = pyfmi_rpr.projection_plan(definition, manifest)
-
-    assert plan.entity_id == "1:2:3"
-    assert plan.publish[0].target == "spatial.world_location.x"
+    assert callable(messages.encode)
+    assert callable(messages.decode)
+    assert callable(messages.validate)
+    assert messages.MESSAGE_TYPES["PhysicalEntity"] is messages.PhysicalEntity
 
 
-def test_package_import_does_not_import_the_vocabulary() -> None:
-    import subprocess
-    import sys
-
+def test_package_import_does_not_import_pysos() -> None:
     result = subprocess.run(
         [
             sys.executable,

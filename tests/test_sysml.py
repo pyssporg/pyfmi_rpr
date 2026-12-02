@@ -41,10 +41,10 @@ def test_accessor_returns_packaged_definition():
 
 def test_port_definition_matches_schema_paths():
     sysml2 = pytest.importorskip("pycps_sysml")
-    table = pytest.importorskip("pysos_rpr.schema_paths")
+    from pyfmi_rpr import schema_paths as table
     sysml = rpr_entity()
     try:
-        architecture = sysml2.load(sysml)
+        architecture = sysml2.load(sysml, sysml2.core_definitions())
     except Exception as exc:  # report the parser's verdict, do not hide it
         pytest.fail(f"pycps_sysml rejected {sysml.name}: {exc}")
 
@@ -97,11 +97,11 @@ def test_deployment_parameters_configure_the_endpoint():
     assert definition.specializes == ("ParameterInterface",)
     assert list(definition.attributes) == [
         "transport",
-        "bind_address",
+        "local_address",
         "peer_address",
     ]
     assert definition.attributes["transport"].value == "loopback"
-    assert definition.attributes["bind_address"].value == "127.0.0.1:5000"
+    assert definition.attributes["local_address"].value == "127.0.0.1:5000"
     assert definition.attributes["peer_address"].value == ""
 
 

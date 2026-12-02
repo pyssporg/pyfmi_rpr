@@ -40,20 +40,26 @@ jobs:
               metadata = archive.read(name).decode("utf-8")
           expected = [
               "Requires-Dist: pyfmi-interop @ https://github.com/pyssporg/pyfmi_interop/releases/download/v0.7.0/pyfmi_interop-0.7.0-py3-none-linux_x86_64.whl",
-              "Requires-Dist: pysos-rpr @ https://github.com/pyssporg/pysos_rpr/releases/download/v0.2.0/pysos_rpr-0.2.0-py3-none-any.whl",
+              "Requires-Dist: pycps_sysml @ https://github.com/pyssporg/pycps_sysml/releases/download/v0.4.0/pycps_sysml-0.4.0-py3-none-any.whl",
           ]
           for line in expected:
               assert line in metadata, line
+          assert "pysos-rpr" not in metadata
+          with zipfile.ZipFile(wheel) as archive:
+              names = set(archive.namelist())
+          assert "pyfmi_rpr/proto/rpr/v2/entity.proto" in names
+          assert "pyfmi_rpr/sysml/rpr_entity.sysml" in names
           PY
 
       - name: Smoke test the wheel
         # The smoke venv installs the wheel without dependency resolution so
-        # the import check proves that importing pyfmi_rpr does not pull in
-        # the vocabulary. Both pinned siblings are public.
+        # the import check proves that importing pyfmi_rpr pulls in no
+        # pysos_* package. Both pinned siblings are public release assets.
         run: |
           python -m venv /tmp/smoke
           /tmp/smoke/bin/pip install \
-            "pyfmi-interop @ https://github.com/pyssporg/pyfmi_interop/releases/download/v0.7.0/pyfmi_interop-0.7.0-py3-none-linux_x86_64.whl"
+            "pyfmi-interop @ https://github.com/pyssporg/pyfmi_interop/releases/download/v0.7.0/pyfmi_interop-0.7.0-py3-none-linux_x86_64.whl" \
+            "protobuf>=5.29,<6"
           /tmp/smoke/bin/pip install --no-deps dist/*.whl
           /tmp/smoke/bin/python - <<'PY'
           import pathlib
@@ -66,7 +72,7 @@ jobs:
           built = [p.name for p in pathlib.Path("dist").glob("pyfmi_rpr-*.whl")]
           assert len(built) == 1, built
           assert built[0].startswith(f"pyfmi_rpr-{pyfmi_rpr.__version__}-"), built[0]
-          assert "pysos_rpr" not in sys.modules
+          assert not any(name.startswith("pysos_") for name in sys.modules)
           PY
 
       - name: Check the version tag

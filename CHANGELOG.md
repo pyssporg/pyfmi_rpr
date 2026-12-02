@@ -5,30 +5,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-02
 
 ### Added
 
-- `Bridge(rpr_transport="zmq")` and `Bridge(generic_transport="zmq")`: either
-  side can use the two-frame ZeroMQ contract
-  `[8-byte model-id topic, whole PFMI frame]`. UDP remains the default.
-- `pyfmi-rpr[zmq]` installs `pyzmq>=25`. The local link mirrors
-  `pyfmi_interop.zmq_reference`; the interop pin stays at 0.7.0 until a release
-  ships that module, then it is repinned.
-- `encode_rpr_frame` / `decode_rpr_frame`: the federation side now carries the
-  unchanged `rpr.v2.PhysicalEntity` payload inside a PFMI v2 protobuf frame.
-  Receive accepts any peer model id; send uses the plan's model id.
+- Own the predefined RPR v2 protocol: `proto/rpr/v2/`, committed generated
+  bindings, `messages.py`, the generated `schema_paths.py` table and
+  `docs/rpr-mapping.md`.
+- `build_entity_fmu(out_dir, ...)`: the only model-creation entry point. It
+  loads the bundled `rpr_entity()` definition through `pycps_sysml`, lowers it
+  to a `ModelDefinition`, registers the RPR backend, and generates, builds and
+  packages with `pyfmi_interop`. The default FMU name is `RprEntity`.
+- `python -m pyfmi_rpr build` and `python -m pyfmi_rpr protocol`.
+- Pin `pycps_sysml` 0.4.0 beside `pyfmi-interop` 0.7.0.
 
 ### Changed
 
-- **Breaking:** the bridge's RPR side no longer sends or receives raw RPR
-  payloads over UDP. Both RPR and generic sides use PFMI v2 frames, so the
-  transport only decides how whole frames move.
-- `run_bridge`/`run_udp_bridge` sinks and datagrams now contain PFMI RPR
-  frames, not raw RPR payloads.
-- For ZeroMQ, `rpr_send` is the local PUB bind and `rpr_listen` is the peer SUB
-  connects to; `generic_send` is the local PUB bind and `generic_listen` is the
-  peer SUB connects to. UDP keeps destination/local-bind semantics.
+- **Breaking:** `pyfmi_rpr` is no longer a runtime bridge or arbitrary-model
+  adapter. `bridge`, `generic`, `codec`, `frames`, `manifest`, `projection`,
+  `bundle`, `errors` and `zmq_transport` are deleted with no compatibility
+  shims.
+- The `rpr` serialization backend accepts the two- or three-argument
+  `pyfmi_interop` `generate_codec` seam and emits the `ModelIdSignal` record
+  shape of the installed runtime (pre- and post-widening). It ships relative
+  schema keys (which the packager prefixes under `binaries/<platform>/`) and
+  resolves its proto tree from the package (`Path(__file__).parent / "proto"`).
+- `RprDeployment.bind_address` is now `local_address`, matching the current
+  `pyfmi_interop` runtime parameter.
+- Public API is now `build_entity_fmu`, `rpr_entity`, `RprSerialization`,
+  `backend`, `register`, `FRAME_MODE`, `SCHEMA_PATHS`, `PROTO_TYPES` and
+  `__version__`.
+- The `zmq` extra and the `pysos-rpr` dependency are removed.
+
+### Packaging
+
+- `__version__ = "0.3.0"`; the wheel ships `src/pyfmi_rpr/proto/**` and the
+  bundled SysML definition.
 
 ## [0.2.0] - 2026-11-24
 

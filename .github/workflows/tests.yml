@@ -25,16 +25,15 @@ jobs:
 
       - name: Install
         # Both siblings are public release assets pinned to immutable URLs in
-        # pyproject.toml, so the resolver fetches them anonymously. The RPR
-        # tests are a required part of this job, not an optional extra.
+        # pyproject.toml, so the resolver fetches them anonymously.
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,zmq]"
+          python -m pip install -e ".[dev]"
 
       - name: Confirm the pinned siblings are installed
         run: |
-          python -c "import importlib.metadata as m; print('pysos-rpr', m.version('pysos-rpr')); print('pyfmi-interop', m.version('pyfmi-interop'))"
-          python -c "import pysos_rpr.messages, pyfmi_interop.wire"
+          python -c "import importlib.metadata as m; print('pyfmi-interop', m.version('pyfmi-interop')); print('pycps_sysml', m.version('pycps_sysml'))"
+          python -c "import pyfmi_rpr.messages, pyfmi_interop.wire"
 
       - name: Lint
         run: python -m ruff check src tests

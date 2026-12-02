@@ -5,12 +5,12 @@ build-backend = "hatchling.build"
 [project]
 name = "pyfmi-rpr"
 dynamic = ["version"]
-description = "FMU-side adapter projecting the realtime IR onto the RPR-derived protobuf vocabulary."
+description = "The predefined RPR v2 protocol and the builder for the RPR communication FMU."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "pyssporg contributors" }]
-keywords = ["fmi", "fmu", "realtime", "protobuf", "rpr", "entity-state"]
+keywords = ["fmi", "fmu", "rpr", "protobuf", "entity-state", "communication"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Science/Research",
@@ -23,17 +23,15 @@ classifiers = [
 ]
 # Siblings are never resolved by bare PyPI name: neither is published to an
 # index, and each is pinned to an immutable release URL so a rebuild of a
-# sibling cannot change what this package means.  pyfmi_interop 0.7.0 predates
-# its ZeroMQ reference module; repin to the first release that ships it.
+# sibling cannot change what this package means.
 dependencies = [
   "pyfmi-interop @ https://github.com/pyssporg/pyfmi_interop/releases/download/v0.7.0/pyfmi_interop-0.7.0-py3-none-linux_x86_64.whl",
-  "pysos-rpr @ https://github.com/pyssporg/pysos_rpr/releases/download/v0.2.0/pysos_rpr-0.2.0-py3-none-any.whl",
+  "pycps_sysml @ https://github.com/pyssporg/pycps_sysml/releases/download/v0.4.0/pycps_sysml-0.4.0-py3-none-any.whl",
   "protobuf>=5.29,<6",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
-zmq = ["pyzmq>=25"]
 
 [tool.hatch.version]
 path = "src/pyfmi_rpr/__init__.py"
@@ -44,6 +42,8 @@ allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/pyfmi_rpr"]
+# Hatchling ships every file inside the package, including the proto sources
+# (src/pyfmi_rpr/proto/**) and the bundled SysML definition.
 
 [tool.hatch.build.targets.sdist]
 include = [
@@ -67,6 +67,8 @@ addopts = "-q"
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+# Committed protoc output is generated, not hand-edited source.
+exclude = ["src/pyfmi_rpr/_proto"]
 
 [tool.ruff.lint]
 # Lint selection is explicit so a ruff upgrade cannot change the gate.

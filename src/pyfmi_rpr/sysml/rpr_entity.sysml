@@ -11,7 +11,7 @@
 //
 // The dialect has no struct/record type and a typed attribute on a port
 // collapses to one Real, so the port is flat: one attribute per proto leaf,
-// pinned by pysos_rpr.schema_paths. `bytes` fields are not representable and
+// pinned by pyfmi_rpr.schema_paths. `bytes` fields are not representable and
 // are omitted: spatial.dead_reckoning.parameters (the FMI codec defaults them
 // to empty).
 
@@ -68,11 +68,11 @@ package RprEntity {
     // the master binds these before initialization; they never become wire
     // fields. The member names are the pyfmi_interop runtime's parameter keys.
     // `transport` accepts the runtime's backends (loopback/udp/tcp/unix/zmq);
-    // zmq requires both `bind_address` and `peer_address`, and the value is
+    // zmq requires both `local_address` and `peer_address`, and the value is
     // supplied by an SSV/SSM parameter set.
     port def RprDeployment :> ParameterInterface {
         attribute transport : String = "loopback";
-        attribute bind_address : String = "127.0.0.1:5000";
+        attribute local_address : String = "127.0.0.1:5000";
         attribute peer_address : String = "";
     }
 
@@ -80,7 +80,7 @@ package RprEntity {
     // so it stays model-owned data: not a flat parameter, not an FMI variable.
     // A consumer compares `version` with the implementation's proto package
     // before trusting the flat leaves; the leaf set is pinned by
-    // pysos_rpr.schema_paths.
+    // pyfmi_rpr.schema_paths.
     attribute def RprContract {
         attribute version : String = "rpr.v2";
     }

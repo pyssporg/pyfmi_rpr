@@ -1,0 +1,6 @@
+# pb.toml — overrides only; the built-in defaults apply elsewhere.
+
+[layout]
+# The breakdown root is docs/breakdown/, two levels below the repo root, so
+# record `artifacts:` paths resolve from the repository root.
+repo_root = "../.."

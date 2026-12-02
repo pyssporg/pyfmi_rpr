@@ -51,7 +51,7 @@ pip install --no-deps -e repos/pyfmi_rpr
 ### Wire contract
 
 `pyfmi_rpr.serialization` reduces the definition to one payload message,
-`rpr.v2.PhysicalEntity`. The FMU wraps those bytes in the PFMI v2 envelope with
+`rpr.v2.PhysicalEntity`. The FMU wraps those bytes in the PFMI wire envelope with
 `PayloadFormat.PROTOBUF`. The 30 flat attributes of `EntityState` are exactly
 the leaves pinned by `pyfmi_rpr.schema_paths`. A leaf carried in both
 directions is encoded from its input member (published) and decoded into its

@@ -15,8 +15,9 @@ not a conformance claim, and the following are explicitly outside it:
   distribution management, or join/resign lifecycle.
 - **No FOM module or HLA object model.** There is no FOM XML file, no object
   model discovery, and no HLA object or attribute handles. The attribute
-  contract and this mapping are the semantic artifact; the wire `.proto` is
-  emitted during the FMU build and may include `pyfmi_interop` artifacts.
+  contract and this mapping are the semantic artifact; the target treats the
+  wire `.proto` as a build output that may include `pyfmi_interop` artifacts.
+  Until `IMP-001` lands, the current selection copies the committed tree.
 - **No HLA encoding rules and no transport.** Messages serialize with the
   deterministic protobuf wire format. Nothing here promises an HLA-conformant
   encoding, a DIS PDU layout, or a transport.

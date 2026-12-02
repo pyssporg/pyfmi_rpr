@@ -14,12 +14,13 @@ intent, stop and surface the conflict; do not implement it silently.
 
 `pyfmi_rpr` owns the predefined RPR v2 protocol and builds the RPR
 communication FMU as a thin wrapper over `pyfmi_interop`. It defines the
-reasonable RPR attributes; the wire `.proto` is emitted during the FMU build
-and may include `pyfmi_interop` communication artifacts. It is not a runtime
-bridge and it adapts no arbitrary model.
+reasonable RPR attributes; under the target contract the wire schema is a build
+output and may include `pyfmi_interop` communication artifacts. The current
+selection still copies the committed proto tree and emits the codec; `IMP-001`
+tracks the target. It is not a runtime bridge and it adapts no arbitrary model.
 
-- `sysml/rpr_entity.sysml` — the attribute source: entity state, deployment
-  configuration and the RPR contract version.
+- `src/pyfmi_rpr/sysml/rpr_entity.sysml` — the attribute source: entity state,
+  deployment configuration and the RPR contract version.
 - `proto/rpr/v2/` — the committed development projection of the payload
   vocabulary (`entity.proto`, `spatial.proto`, `platform.proto`); not the wire
   authority for a built FMU.
@@ -49,9 +50,10 @@ bridge and it adapts no arbitrary model.
   semantics decide which RPR attributes the FMU exposes. `messages.py`, the
   mapping and the emitted schema follow; a field is not added by editing a
   committed wire `.proto`.
-- **The wire schema is a build output.** The FMU build emits the `.proto` and
-  `wire.json` and may include `pyfmi_interop` artifacts: the shared `Value`
-  oneof, model-id signal, reserved ranges, descriptor or framing metadata. No
+- **The wire schema is a build output under the target.** The FMU build emits
+  the `.proto` and `wire.json` and may include `pyfmi_interop` artifacts: the
+  shared `Value` oneof, model-id signal, reserved ranges, descriptor or framing
+  metadata. Until `IMP-001` lands, the selection copies the committed tree; no
   committed `.proto` is the wire authority for a built FMU.
 - **Do not reimplement `pyfmi_interop`.** Schema emission, codec generation,
   the wire envelope and packaging belong to that package. `pyfmi_rpr` selects

@@ -2,16 +2,20 @@
 
 `pyfmi_rpr` owns the predefined RPR v2 protocol and builds the RPR
 communication FMU. It defines the reasonable RPR attributes to expose and is a
-thin wrapper over `pyfmi_interop`: the wire `.proto` is emitted during the FMU
-build, so it can carry the communication artifacts `pyfmi_interop` needs. The
-bundled `src/pyfmi_rpr/sysml/rpr_entity.sysml` definition is the attribute
-source.
+thin wrapper over `pyfmi_interop`: under the target contract the wire schema is
+a build output, so it can carry the communication artifacts `pyfmi_interop`
+needs. The current selection still copies the committed proto tree; `IMP-001`
+tracks the target. The bundled
+`src/pyfmi_rpr/sysml/rpr_entity.sysml` definition is the attribute source.
 
 It is **not** a runtime bridge, does not adapt arbitrary models, and has no
 `pysos_*` dependency.
 
-Contributors read [`AGENTS.md`](AGENTS.md); current contracts live in
-[`docs/breakdown/02-architecture/layers.md`](docs/breakdown/02-architecture/layers.md).
+Contributors read [`AGENTS.md`](AGENTS.md). The promised public surface is
+[`docs/breakdown/01-product/public-interface.md`](docs/breakdown/01-product/public-interface.md);
+start the breakdown at
+[`docs/breakdown/INDEX.md`](docs/breakdown/INDEX.md) for the architecture,
+implementation and open work.
 
 ## Install
 
@@ -35,9 +39,9 @@ fmu = build_entity_fmu("out/")
 
 `build_entity_fmu(out_dir, *, name=None, step_size_s=None, frame_mode="identity",
 build=True, package=True)` writes a generated model tree under
-`out_dir/model`, a build tree under `out_dir/build`, and the default
-`out_dir/RprEntity.fmu`. It returns the FMU path when `package=True`, else the
-built library, else the model directory.
+`out_dir/model`; a full build also writes `out_dir/build` and the default
+`out_dir/RprEntity.fmu`. It returns the model directory when `build=False`,
+else the built library when `package=False`, else the FMU path.
 
 The build emits the wire schema and `wire.json` under
 `binaries/<platform>/`. The exact `.proto` is a build output: it carries the
@@ -83,7 +87,9 @@ from pyfmi_rpr import messages
 - `rpr_entity()` returns the packaged SysML definition path.
 
 Semantic rules and the field mapping to RPR/DIS live in
-[`docs/rpr-mapping.md`](docs/rpr-mapping.md).
+[`docs/rpr-mapping.md`](docs/rpr-mapping.md); the Python representation
+contract is
+[`docs/breakdown/01-product/python-representation.md`](docs/breakdown/01-product/python-representation.md).
 
 ## Committed development artifacts
 

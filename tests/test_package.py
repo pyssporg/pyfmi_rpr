@@ -37,7 +37,7 @@ def test_ir_and_wire_import() -> None:
     import pyfmi_interop.schema
     import pyfmi_interop.wire
 
-    assert pyfmi_interop.__version__ == "0.7.0"
+    assert pyfmi_interop.__version__ == "0.8.0"
     assert callable(pyfmi_interop.wire.encode)
     assert callable(pyfmi_interop.wire.decode)
     assert callable(pyfmi_interop.schema.build_schema)
@@ -59,7 +59,7 @@ def _distribution_version(name: str) -> str:
 
 
 def test_pinned_ir_version() -> None:
-    assert _distribution_version("pyfmi-interop") == "0.7.0"
+    assert _distribution_version("pyfmi-interop") == "0.8.0"
 
 
 def test_pinned_sysml_version() -> None:

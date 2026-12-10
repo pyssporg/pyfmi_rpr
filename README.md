@@ -27,7 +27,7 @@ Both siblings are pinned to immutable release wheels:
 pip install -e ".[dev]"
 ```
 
-This release was built and tested against `pyfmi-interop` 0.7.0 and
+This release was built and tested against `pyfmi-interop` 0.8.0 and
 `pycps_sysml` 0.4.0. In a workspace checkout whose siblings are already
 installed editable, use `pip install --no-deps -e .`.
 

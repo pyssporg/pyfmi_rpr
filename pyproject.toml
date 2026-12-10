@@ -25,7 +25,7 @@ classifiers = [
 # index, and each is pinned to an immutable release URL so a rebuild of a
 # sibling cannot change what this package means.
 dependencies = [
-  "pyfmi-interop @ https://github.com/pyssporg/pyfmi_interop/releases/download/v0.7.0/pyfmi_interop-0.7.0-py3-none-linux_x86_64.whl",
+  "pyfmi-interop @ https://github.com/pyssporg/pyfmi_interop/releases/download/v0.8.0/pyfmi_interop-0.8.0-py3-none-linux_x86_64.whl",
   "pycps_sysml @ https://github.com/pyssporg/pycps_sysml/releases/download/v0.4.0/pycps_sysml-0.4.0-py3-none-any.whl",
   "protobuf>=5.29,<6",
 ]

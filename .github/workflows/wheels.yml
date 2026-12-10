@@ -38,9 +38,11 @@ jobs:
           with zipfile.ZipFile(wheel) as archive:
               name = next(n for n in archive.namelist() if n.endswith(".dist-info/METADATA"))
               metadata = archive.read(name).decode("utf-8")
+          # Compare the immutable URLs rather than the rendered line: hatchling
+          # canonicalizes distribution names (pycps_sysml -> pycps-sysml).
           expected = [
-              "Requires-Dist: pyfmi-interop @ https://github.com/pyssporg/pyfmi_interop/releases/download/v0.7.0/pyfmi_interop-0.7.0-py3-none-linux_x86_64.whl",
-              "Requires-Dist: pycps_sysml @ https://github.com/pyssporg/pycps_sysml/releases/download/v0.4.0/pycps_sysml-0.4.0-py3-none-any.whl",
+              "https://github.com/pyssporg/pyfmi_interop/releases/download/v0.8.0/pyfmi_interop-0.8.0-py3-none-linux_x86_64.whl",
+              "https://github.com/pyssporg/pycps_sysml/releases/download/v0.4.0/pycps_sysml-0.4.0-py3-none-any.whl",
           ]
           for line in expected:
               assert line in metadata, line
@@ -58,7 +60,7 @@ jobs:
         run: |
           python -m venv /tmp/smoke
           /tmp/smoke/bin/pip install \
-            "pyfmi-interop @ https://github.com/pyssporg/pyfmi_interop/releases/download/v0.7.0/pyfmi_interop-0.7.0-py3-none-linux_x86_64.whl" \
+            "pyfmi-interop @ https://github.com/pyssporg/pyfmi_interop/releases/download/v0.8.0/pyfmi_interop-0.8.0-py3-none-linux_x86_64.whl" \
             "protobuf>=5.29,<6"
           /tmp/smoke/bin/pip install --no-deps dist/*.whl
           /tmp/smoke/bin/python - <<'PY'

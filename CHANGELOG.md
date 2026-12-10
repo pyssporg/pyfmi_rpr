@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.3.0] - 2026-12-02
+## [0.3.0] - 2026-12-10
 
 ### Added
 
@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to a `ModelDefinition`, registers the RPR backend, and generates, builds and
   packages with `pyfmi_interop`. The default FMU name is `RprEntity`.
 - `python -m pyfmi_rpr build` and `python -m pyfmi_rpr protocol`.
-- Pin `pycps_sysml` 0.4.0 beside `pyfmi-interop` 0.7.0.
+- Pin `pycps_sysml` 0.4.0 beside `pyfmi-interop` 0.8.0.
 
 ### Changed
 
